@@ -48,7 +48,7 @@ export async function fetchPublic(){
 export async function queueSurvey(uid:string,entry:Expediente){
  const local=await field()
  const id=uid+':survey:'+entry.evaluacion.id,previous=await local.get('queue',id)
- await local.put('queue',{id,uid,created:previous?.created??Date.now(),data:{kind:'survey',value:structuredClone({...entry,actualizarMaestro:entry.actualizarMaestro||(previous?.data.kind==='survey'&&previous.data.value.actualizarMaestro)})}})
+ await local.put('queue',{id,uid,created:previous?.created??Date.now(),data:{kind:'survey',value:structuredClone({...entry,...(previous?.data.kind==='survey'&&previous.data.value.fotoRegistro&&entry.fotoRegistro===undefined?{fotoRegistro:previous.data.value.fotoRegistro}:{}),actualizarMaestro:entry.actualizarMaestro||(previous?.data.kind==='survey'&&previous.data.value.actualizarMaestro)})}})
  report()
 }
 export async function queueEvidence(uid:string,value:Evidence){
@@ -82,9 +82,18 @@ async function writeMaster(table:string,value:Productor|Parcela){
 }
 async function pushTask(task:Task){
  if(task.data.kind==='survey'){
-  const {productor,parcela,evaluacion,actualizarMaestro}=task.data.value
+  const {productor,parcela,evaluacion,actualizarMaestro,fotoRegistro}=task.data.value
   if(actualizarMaestro){await writeMaster('productores',productor);await writeMaster('parcelas_biorural',parcela)}
   const payload=strip(evaluacion,'id','revision','updated_at','actualizado_por','factor_a_quintales','created_at','solicitud_hash','cosecha_normalizada_qq')
+  if(fotoRegistro){
+   const {blob,id}=fotoRegistro
+   if(!['image/jpeg','image/png','image/webp'].includes(blob.type)||!blob.size||blob.size>5*1024*1024)throw failure('La foto del registro no es válida.','23514')
+   const ext=blob.type==='image/png'?'png':blob.type==='image/webp'?'webp':'jpg'
+   const path=task.uid+'/'+evaluacion.id+'/'+id+'.'+ext
+   const upload=await db().storage.from('biorural-registros').upload(path,blob,{contentType:blob.type,upsert:false})
+   if(upload.error&&String(upload.error.statusCode)!=='409'&&!/already exists|duplicate/i.test(upload.error.message))throw upload.error
+   payload.foto_registro=path
+  }
   const r=await db().rpc('guardar_evaluacion',{p_id:evaluacion.id,p_revision:evaluacion.revision,p_evaluacion:payload})
   if(r.error)throw r.error
  }else{
