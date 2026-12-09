@@ -1,1 +1,54 @@
-# biorobusta
+# BioRural · ACARO OBC
+PWA de captura de campo y seguimiento de café robusta. Un productor tiene una hectárea testigo de **1.00 ha**, con dos cortes oficiales editables: inicial y final. La bitácora de cadena de valor es continua e independiente de los cortes.
+
+## Arquitectura
+```text
+src/
+  App.tsx                         Autenticación, roles y navegación
+  components/
+    Dashboard.tsx                 KPIs, filtros, Kanban, expediente y auditoría
+    SurveyForm.tsx                Captura y edición en siete pasos
+    PublicDashboard.tsx           Ruta anónima /publico
+    ui.tsx                        Diálogo accesible (Radix/shadcn pattern)
+  supabaseClient.ts               Cliente con clave publicable
+  syncService.ts                  IndexedDB, cola, caché por cuenta y conflictos
+  validation.ts                   Conversión, validación y cuadre
+  types.ts                        Contratos TypeScript estrictos
+  *.test.ts                       Pruebas de campo, cola y reglas
+supabase/
+  migrations/                     PostgreSQL, RLS, Storage, auditoría y agregación
+  tests/pglite.mjs                Pruebas de integración local de la migración
+  README.md                       Roles, catálogos y garantías de base de datos
+public/                           Iconos, reglas de reescritura de ejemplo
+vite.config.ts                    React/Vite, Tailwind y service worker
+```
+React + TypeScript, Tailwind, primitivas Radix, Lucide y Recharts. Supabase para Auth, PostgreSQL, Storage y Realtime; IndexedDB para capturas locales.
+
+## Conectar y ejecutar
+Requiere Node.js 22.12+ (verificado con Node 24). Crea un proyecto de **pruebas** de Supabase, aplica el archivo SQL de `supabase/migrations` en SQL Editor o como migración, crea/invita las cuentas y registra sus UUID en `public.proyecto_usuarios` como `coordinador` o `tecnico` (ver guía SQL). Deshabilita altas públicas si el proyecto no las necesita; la autenticación por sí sola no concede acceso a los datos. El coordinador debe registrar la jerarquía territorial y las equivalencias medidas y aprobadas. El único factor precargado es quintal a quintal (×1), por estado del café. No se inventan pesos para lata, saco ni balde.
+
+```sh
+npm ci
+cp .env.example .env.local
+# Completa la URL, la clave publicable y, opcionalmente, la meta aprobada.
+npm run dev
+npm test
+npm run test:sql
+npm run build
+npm run preview
+```
+
+No uses `service_role` ni ninguna clave privada en variables `VITE_`. Una vez configurado, sirve `dist/` por HTTPS y apunta `/publico` directamente a `index.html` con una reescritura de SPA (no una redirección). Se incluye una regla para hosts que lean `_redirects`; si el hosting es diferente, aplica la regla equivalente. No restrinjas el iframe de `/publico` con `X-Frame-Options: DENY`; si se desea, limita `Content-Security-Policy: frame-ancestors` al dominio institucional que lo incrustará. La ruta no lee tablas identificables: solicita solo `resumen_publico()`, sin nombres, contacto, GPS ni cifras financieras individuales. Existen umbrales de publicación para grupos pequeños.
+
+## Uso en campo
+1. En el dispositivo asignado, inicia sesión una vez con conexión, abre el tablero, verifica los catálogos y deja que cargue la aplicación instalada/visitada desde HTTPS. Prueba en el modo avión antes de salir a campo.
+2. Guarda un borrador, marca observado o valida. La cola persiste después de recargar y distingue cambios sin enviar de indicadores oficiales. La sincronización automática se intenta al recuperar conexión con la PWA abierta o al volver a abrirla. **No se promete sincronización con la app cerrada.** Mantén la PWA abierta hasta que la cola se vacíe.
+3. Si hay conflicto de revisión, no se sobrescribe el trabajo de otro usuario: revisa la copia local y la versión actual antes de corregir. El servicio reintenta con la misma solicitud e ID. El alta de productor y parcela usa pasos idempotentes: si un envío falla entre pasos, la cola conserva el intento para completarlo.
+4. Las fotos de avance van a un bucket privado y solo se presentan mediante enlaces firmados de vida corta. La app acepta JPG, PNG y WebP hasta 5 MB. La bitácora sigue el eslabón real; la edición de un corte no sustituye la historia de la cadena.
+5. Los expedientes que quedan en campo se guardan en el navegador del dispositivo. Usa un equipo asignado con bloqueo de pantalla, evita equipos compartidos y no borres el almacenamiento antes de sincronizar. Revocar un usuario bloquea el acceso en el servidor; no borra a distancia una copia que ya estaba guardada en un dispositivo sin conexión.
+
+## Verificación antes de operar con datos reales
+Compilar y probar localmente no reemplaza una prueba en el proyecto Supabase de ACARO. En un ambiente de pruebas verifica: usuario válido y revocado, técnicos y coordinadores, captura sin señal y reconexión, edición concurrente, fotos privadas, vista anónima embebida con las restricciones del hosting, meta aprobada, y catálogos reales. Esta entrega no migra ni altera el prototipo D1 anterior. Si existen registros previos, planifica importación y mapeo de campos antes de usar esta versión.
+
+## Identidad visual
+La cabecera fija `BrandHeader` reutiliza los logos adjuntos en `public/logos/`. El archivo de marca del proyecto conserva la leyenda «Proyecto BioRobusta» tal como se recibió; el rótulo de la plataforma sigue siendo BioRural. Si falta una imagen, se muestra el nombre y un icono. Inter se empaqueta localmente, junto con los logos, para no depender de fuentes remotas en campo. La paleta se define en `src/style.css` y está disponible también en Tailwind. La interfaz aumenta la opacidad de las superficies en móvil y respeta las preferencias de mayor contraste o menor transparencia.

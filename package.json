@@ -1,0 +1,37 @@
+{
+ "name": "biorural-acaro",
+ "private": true,
+ "type": "module",
+ "version": "1.0.0",
+ "scripts": {
+  "dev": "vite",
+  "build": "tsc --noEmit && vite build",
+  "preview": "vite preview",
+  "test": "vitest run",
+  "test:sql": "node supabase/tests/pglite.mjs"
+ },
+ "dependencies": {
+  "@fontsource-variable/inter": "^5.3.1",
+  "@radix-ui/react-dialog": "^1.1.15",
+  "@supabase/supabase-js": "^2.89.0",
+  "clsx": "^2.1.1",
+  "idb": "^8.0.3",
+  "lucide-react": "^0.545.0",
+  "react": "^19.1.0",
+  "react-dom": "^19.1.0",
+  "recharts": "^3.2.0"
+ },
+ "devDependencies": {
+  "@electric-sql/pglite": "^0.6.3",
+  "@tailwindcss/vite": "^4.1.13",
+  "@types/react": "^19.1.10",
+  "@types/react-dom": "^19.1.7",
+  "@vitejs/plugin-react": "^5.0.4",
+  "fake-indexeddb": "^6.2.2",
+  "tailwindcss": "^4.1.13",
+  "typescript": "^5.9.2",
+  "vite": "^7.1.7",
+  "vite-plugin-pwa": "^1.0.3",
+  "vitest": "^3.2.4"
+ }
+}

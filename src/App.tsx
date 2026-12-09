@@ -1,0 +1,110 @@
+import {useCallback,useEffect,useState,type FormEvent} from 'react'
+import type {Session} from '@supabase/supabase-js'
+import {CloudOff,RefreshCw} from 'lucide-react'
+import {Dashboard} from './components/Dashboard'
+import {PublicDashboard} from './components/PublicDashboard'
+import {SurveyForm} from './components/SurveyForm'
+import {Modal} from './components/ui'
+import {BrandHeader} from './components/BrandHeader'
+import {ESLABONES,ESLABON_LABEL,TIPOS_CAFE,VACIO,type DatosProyecto,type Eslabon,type Expediente,type Parcela,type ResumenPublico,type Rol,type TipoEvaluacion} from './types'
+import {db,supabase} from './supabaseClient'
+import {fetchData,fetchPublic,getCached,getCachedRole,getQueue,getRole,mergePending,queueEvidence,queueSurvey,removePending,sync} from './syncService'
+import {nuevo} from './validation'
+const message=(e:unknown)=>typeof e==='object'&&e&&'message'in e?String(e.message):'No se pudo completar la operación.'
+type Pending=Awaited<ReturnType<typeof getQueue>>
+const publicRoute=location.pathname.replace(/\/+$/,'')==='/publico'
+function Shell({children,context}:{children:React.ReactNode;context?:string}){return <div className="brand-layout"><BrandHeader context={context}/><main className="shell py-5">{children}</main></div>}
+function OpenDashboard(){
+ const [value,set]=useState<ResumenPublico|null>(null),[error,setError]=useState('')
+ const refresh=useCallback(()=>{void fetchPublic().then(v=>{set(v);setError('')}).catch(e=>setError(message(e)))},[])
+ useEffect(()=>{refresh();const interval=window.setInterval(refresh,90000);return()=>clearInterval(interval)},[refresh])
+ return <PublicDashboard resumen={value} error={error||undefined}/>
+}
+function Login(){
+ const [email,setEmail]=useState(''),[password,setPass]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+ const sign=async(e:FormEvent)=>{e.preventDefault();setBusy(true);setError('');try{const r=await db().auth.signInWithPassword({email,password});if(r.error)throw r.error;}catch(e){setError(message(e))}finally{setBusy(false)}}
+ return <Shell context="Acceso del equipo"><section className="panel login-panel mx-auto max-w-md"><h2 className="mb-3 text-xl font-bold">Acceso del equipo</h2><p>Entra con la cuenta que habilitó la coordinación de BioRural.</p><form onSubmit={e=>void sign(e)} className="mt-4 grid gap-3"><label>Correo<input className="input" type="email" autoComplete="username" value={email} required onChange={e=>setEmail(e.target.value)}/></label><label>Contraseña<input className="input" type="password" autoComplete="current-password" value={password} required onChange={e=>setPass(e.target.value)}/></label>{error&&<p role="alert" className="error">{error}</p>}<button className="button" disabled={busy}>{busy?'Entrando…':'Iniciar sesión'}</button><a className="text-emerald-900 underline" href="/publico">Ver tablero público</a></form></section></Shell>
+}
+function Advancement({parcela,start,onClose,onSave}:{parcela:Parcela;start:Eslabon;onClose:()=>void;onSave:(v:{parcelaId:string;eslabon:Eslabon;observacion:string;foto:Blob;extension:string})=>Promise<void>}){
+ const [stage,setStage]=useState(start),[obs,setObs]=useState(''),[photo,setPhoto]=useState<File|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+ async function save(e:FormEvent){
+  e.preventDefault();setError('')
+  if(!photo||!obs.trim()||stage===parcela.eslabon_actual){setError('Selecciona un eslabón distinto, agrega la observación y adjunta la foto.');return}
+  setBusy(true)
+  try{await onSave({parcelaId:parcela.id,eslabon:stage,observacion:obs.trim(),foto:photo,extension:photo.type==='image/png'?'png':photo.type==='image/webp'?'webp':'jpg'});onClose()}
+  catch(e){setError(message(e))}
+  finally{setBusy(false)}
+ }
+ return <Modal title="Registrar cambio de eslabón" onClose={onClose}><form onSubmit={e=>void save(e)} className="grid gap-3"><p>Parcela {parcela.codigo_parcela}. La foto es privada para el equipo autorizado.</p><label>Eslabón nuevo<select className="input" value={stage} onChange={e=>setStage(e.target.value as Eslabon)}>{ESLABONES.map(k=><option key={k} value={k} disabled={k===parcela.eslabon_actual}>{ESLABON_LABEL[k]}</option>)}</select></label><label>Observación<textarea className="input" rows={3} value={obs} required maxLength={2500} onChange={e=>setObs(e.target.value)}/></label><label>Foto de respaldo (hasta 5 MB)<input className="input" type="file" accept="image/jpeg,image/png,image/webp" required onChange={e=>setPhoto(e.target.files?.[0]??null)}/></label>{error&&<p role="alert" className="error">{error}</p>}<button className="button" disabled={busy}>Guardar cambio</button></form></Modal>
+}
+function Catalogs({data,reload,onClose}:{data:DatosProyecto;reload:()=>Promise<void>;onClose:()=>void}){
+ const [error,setError]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false),[selected,setSelected]=useState<string>('')
+ const eq=data.equivalencias.find(x=>x.id===selected)
+ async function send(e:FormEvent<HTMLFormElement>,type:'territorio'|'equivalencia'){
+  e.preventDefault();setError('');setStatus('');setBusy(true);const form=e.currentTarget,f=new FormData(form)
+  try{
+   const values=Object.fromEntries([...f.entries()].map(([k,v])=>[k,String(v).trim()]))
+   const params:Record<string,string|number>=type==='equivalencia'?{...values,factor_a_quintales:Number(values.factor_a_quintales)}:values
+   const table=db().from(type==='territorio'?'catalogos_territorio':'catalogos_equivalencias')
+   const q=type==='equivalencia'&&eq?await table.update(params).eq('id',eq.id):await table.insert(params)
+   if(q.error)throw q.error;await reload();if(!eq)form.reset();setStatus('Catálogo guardado.')
+  }catch(e){setError(message(e))}finally{setBusy(false)}
+ }
+ return <Modal title="Catálogos de coordinación" onClose={onClose}><p className="mb-3">Agrega únicamente territorios y factores aprobados por el proyecto.</p>
+ <form onSubmit={e=>void send(e,'territorio')} className="my-4 grid gap-2"><h3 className="font-bold">Agregar territorio</h3>{[['distrito','Distrito'],['corregimiento','Corregimiento'],['comunidad','Comunidad'],['lugar_poblado','Lugar poblado']].map(([k,v])=><label key={k}>{v}<input className="input" name={k} required maxLength={120}/></label>)}<button className="button" disabled={busy}>Guardar territorio</button></form>
+ <label className="block border-t border-emerald-100 pt-4">Equivalencias existentes<select className="input" value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Nueva equivalencia</option>{data.equivalencias.map(x=><option key={x.id} value={x.id}>{x.tipo_cafe} · {x.unidad_nombre} · {x.factor_a_quintales} qq</option>)}</select></label>
+ <form key={selected} onSubmit={e=>void send(e,'equivalencia')} className="my-4 grid gap-2"><label>Unidad<input className="input" name="unidad_nombre" defaultValue={eq?.unidad_nombre} required maxLength={80}/></label><label>Estado del café<select className="input" name="tipo_cafe" defaultValue={eq?.tipo_cafe}>{TIPOS_CAFE.map(v=><option key={v}>{v}</option>)}</select></label><label>Factor en quintales<input className="input" name="factor_a_quintales" type="number" min={0.000000001} step="any" defaultValue={eq?.factor_a_quintales} required/></label><label>Fuente o medición<input className="input" name="fuente" defaultValue={eq?.fuente} required maxLength={600}/></label><button className="button" disabled={busy}>{eq?'Actualizar equivalencia':'Agregar equivalencia'}</button></form>{error&&<p className="error" role="alert">{error}</p>}{status&&<p role="status">{status}</p>}</Modal>
+}
+const OFFLINE_ACCOUNT='biorural-authorized-device-v1'
+const lastAccount=()=>{try{return localStorage.getItem(OFFLINE_ACCOUNT)}catch{return null}}
+const rememberAccount=(uid:string|null)=>{try{if(uid)localStorage.setItem(OFFLINE_ACCOUNT,uid);else localStorage.removeItem(OFFLINE_ACCOUNT)}catch{/* IndexedDB remains authoritative for data. */}}
+function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
+ const [data,setData]=useState(VACIO),[role,setRole]=useState<Rol|null|undefined>(undefined),[pending,setPending]=useState<Pending>([]),[online,setOnline]=useState(navigator.onLine),[error,setError]=useState(''),[notice,setNotice]=useState(''),[form,setForm]=useState<Expediente|null>(null),[promotion,setPromotion]=useState<{parcela:Parcela;stage:Eslabon}|null>(null),[catalogs,setCatalogs]=useState(false)
+ const load=useCallback(async(known?:Rol|null)=>{
+  setPending(await getQueue(uid))
+  if(!navigator.onLine){const c=await getCached(uid);if(c)setData(c);return}
+  const r=known===undefined?await getRole(uid):known;setRole(r)
+  if(!r){setData(VACIO);return}
+  setData(await fetchData(uid));setError('')
+ },[uid])
+ const refresh=useCallback(async()=>{try{await load()}catch(e){setError(message(e))}},[load])
+ useEffect(()=>{
+  let active=true,channel:ReturnType<ReturnType<typeof db>['channel']>|undefined,timer:number|undefined
+  const contact=async()=>{
+   const c=await getCached(uid);if(active&&c)setData(c)
+   if(!navigator.onLine){const r=await getCachedRole(uid);if(active)setRole(r??null)}
+   else try{const r=await getRole(uid);if(!active)return;setRole(r);if(r){rememberAccount(uid);await sync(uid);await load(r)}else rememberAccount(null)}catch(e){if(active){setRole(undefined);setError(message(e))}}
+   if(active)setPending(await getQueue(uid))
+  }
+  const changed=()=>{setOnline(navigator.onLine);void contact().then(connect).catch(e=>setError(message(e)))}
+  const synced=()=>{if(active)void load().catch(e=>setError(message(e)))}
+  const update=()=>{window.clearTimeout(timer);timer=window.setTimeout(()=>void refresh(),300)}
+  window.addEventListener('online',changed);window.addEventListener('offline',changed);window.addEventListener('biorural-sync',synced)
+  function connect(){if(active&&navigator.onLine&&!channel)channel=db().channel('biorural-equipo').on('postgres_changes',{event:'*',schema:'public',table:'evaluaciones_parcela'},update).on('postgres_changes',{event:'*',schema:'public',table:'bitacora_cadena_valor'},update).subscribe()}
+  void contact().then(connect).catch(e=>setError(message(e)))
+  return()=>{active=false;window.clearTimeout(timer);if(channel)void db().removeChannel(channel);window.removeEventListener('online',changed);window.removeEventListener('offline',changed);window.removeEventListener('biorural-sync',synced)}
+ },[uid,load,refresh])
+ const save=async(x:Expediente)=>{await queueSurvey(uid,x);setForm(null);setNotice('Guardado en este dispositivo. La cola se enviará al recuperar conexión.');void sync(uid).catch(e=>setError(message(e)))}
+ const combined=mergePending(data,pending)
+ return <Shell><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-2"><span className={'tag '+(online?'':'offline')}>{!online&&<CloudOff size={15}/>} {online?'En línea':'Sin conexión'}</span><span className="tag">{pending.length} pendientes</span></div><div className="flex flex-wrap gap-2"><button className="secondary" disabled={!online} onClick={()=>void sync(uid).finally(refresh).catch(e=>setError(message(e)))}><RefreshCw size={16}/> Sincronizar</button>{role==='coordinador'&&<button className="secondary" onClick={()=>setCatalogs(true)}>Catálogos</button>}<a className="secondary" href="/publico">Vista pública</a><button className="secondary" onClick={()=>{if(!pending.length||window.confirm('Quedan cambios sin sincronizar en este dispositivo. ¿Cerrar sesión?'))void db().auth.signOut({scope:'local'}).then(r=>{if(r.error&&online)setError(message(r.error));else{rememberAccount(null);onLocalLogout()}})}}>Salir</button></div></div>
+ {error&&<p className="error mb-3" role="alert">{error}</p>}{notice&&<p className="tag mb-3" role="status">{notice}</p>}
+ {role===undefined?<p className="panel">Comprobando permisos…</p>:role===null?<p className="panel">{online?'La cuenta no está habilitada para el proyecto.': 'Inicia sesión con conexión en este dispositivo antes de usarlo en campo.'}</p>:
+ <>
+ {pending.some(t=>t.error)&&<section className="panel mb-4"><h2 className="font-bold">Cambios aún no enviados</h2>{pending.filter(t=>t.error).map(t=><div key={t.id} className="mt-2 grid gap-1 border-t pt-2"><div>{t.data.kind==='survey'?t.data.value.productor.codigo_productor:'Evidencia de eslabón'} · {t.error}</div><div className="flex flex-wrap gap-2">{t.data.kind==='survey'&&<button className="secondary" onClick={()=>{const x=t.data.kind==='survey'?t.data.value:null;if(!x)return;const remote=data.evaluaciones.find(e=>e.parcela_id===x.parcela.id&&e.tipo_evaluacion===x.evaluacion.tipo_evaluacion);if(remote){setNotice('Se abrió la copia local con la revisión original. Si existe conflicto, conserva los datos que necesites y reabre la versión del tablero antes de reemplazarla.')}setForm(x)}}>Abrir copia local</button>}<button className="secondary" onClick={()=>{if(window.confirm('¿Descartar el cambio pendiente de este dispositivo?'))void removePending(uid,t.id)}}>Descartar</button></div></div>)}</section>}
+ {form?<SurveyForm key={form.evaluacion.id} initial={form} territorios={combined.territorios.filter(t=>t.activo!==false||t.id===form.productor.territorio_id)} equivalencias={combined.equivalencias} onClose={()=>setForm(null)} onSave={save}/>:
+ <Dashboard datos={combined} onNew={()=>setForm(nuevo())} onEdit={(n:Parcela,t:TipoEvaluacion)=>{const local=pending.find(q=>!q.blocked&&q.data.kind==='survey'&&q.data.value.parcela.id===n.id&&q.data.value.evaluacion.tipo_evaluacion===t);if(local?.data.kind==='survey'){setForm(local.data.value);return}const p=combined.productores.find(p=>p.id===n.productor_id),s=combined.evaluaciones.find(x=>x.parcela_id===n.id&&x.tipo_evaluacion===t);if(p)setForm(nuevo(p,n,t,s))}} onPromote={(parcela,stage)=>setPromotion({parcela,stage})}/>}
+ {promotion&&<Advancement parcela={promotion.parcela} start={promotion.stage} onClose={()=>setPromotion(null)} onSave={async v=>{await queueEvidence(uid,v);setNotice('Evidencia guardada en el dispositivo. Se sincronizará al conectar.');void sync(uid).catch(e=>setError(message(e)))}}/>}
+ {catalogs&&role==='coordinador'&&<Catalogs data={data} onClose={()=>setCatalogs(false)} reload={refresh}/>}</>}
+ </Shell>
+}
+export function App(){
+ const [session,set]=useState<Session|null|undefined>(undefined),[offlineUid,setOfflineUid]=useState<string|null>(()=>navigator.onLine?null:lastAccount())
+ useEffect(()=>{const update=()=>setOfflineUid(navigator.onLine?null:lastAccount());window.addEventListener('offline',update);window.addEventListener('online',update);return()=>{window.removeEventListener('offline',update);window.removeEventListener('online',update)}},[])
+ useEffect(()=>{if(!supabase||publicRoute)return;void supabase.auth.getSession().then(x=>set(x.data.session));const r=supabase.auth.onAuthStateChange((_event,s)=>set(s));return()=>r.data.subscription.unsubscribe()},[])
+ if(publicRoute)return <OpenDashboard/>
+ if(!supabase)return <Shell><section className="panel"><h2 className="text-xl font-bold">Conecta el proyecto Supabase</h2><p className="mt-3">Configura la URL y la clave publicable en el archivo de entorno y aplica la migración del proyecto. No se necesita la clave privada en este sitio.</p></section></Shell>
+ const uid=session?.user.id??(!navigator.onLine?offlineUid:null)
+ if(uid)return <Team key={uid} uid={uid} onLocalLogout={()=>{set(null);setOfflineUid(null)}}/>
+ if(session===undefined)return <Shell><p className="panel">Cargando sesión…</p></Shell>
+ return <Login/>
+}
