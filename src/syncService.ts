@@ -1,9 +1,10 @@
+import {validarSuperficies,type SurveyIssue} from './validation'
 import {openDB,type DBSchema} from 'idb'
 import {db} from './supabaseClient'
 import {type Bitacora,type DatosProyecto,type Equivalencia,type Eslabon,type Evaluacion,type Expediente,type Parcela,type Productor,type ResumenPublico,type Rol,type Territorio} from './types'
 
 interface Evidence{parcelaId:string;eslabon:Eslabon;observacion:string;foto:Blob;extension:string}
-type Task={id:string;uid:string;created:number;error?:string;blocked?:boolean;data:({kind:'survey';value:Expediente}|{kind:'chain';value:Evidence})}
+type Task={id:string;uid:string;created:number;error?:string;blocked?:boolean;issue?:SurveyIssue;data:({kind:'survey';value:Expediente}|{kind:'chain';value:Evidence})}
 interface FieldDB extends DBSchema{
  queue:{key:string;value:Task;indexes:{uid:string}}
  cache:{key:string;value:DatosProyecto}
@@ -45,10 +46,10 @@ export async function fetchData(uid:string){
 export async function fetchPublic(){
  const r=await db().rpc('resumen_publico');if(r.error)throw r.error;return r.data as ResumenPublico
 }
-export async function queueSurvey(uid:string,entry:Expediente){
+export async function queueSurvey(uid:string,entry:Expediente,held?:SurveyIssue){
  const local=await field()
  const id=uid+':survey:'+entry.evaluacion.id,previous=await local.get('queue',id)
- await local.put('queue',{id,uid,created:previous?.created??Date.now(),data:{kind:'survey',value:structuredClone({...entry,...(previous?.data.kind==='survey'&&previous.data.value.fotoRegistro&&entry.fotoRegistro===undefined?{fotoRegistro:previous.data.value.fotoRegistro}:{}),actualizarMaestro:entry.actualizarMaestro||(previous?.data.kind==='survey'&&previous.data.value.actualizarMaestro)})}})
+ await local.put('queue',{id,uid,created:previous?.created??Date.now(),...(held?{error:held.error,blocked:true,issue:held}:{}),data:{kind:'survey',value:structuredClone({...entry,...(previous?.data.kind==='survey'&&previous.data.value.fotoRegistro&&entry.fotoRegistro===undefined?{fotoRegistro:previous.data.value.fotoRegistro}:{}),actualizarMaestro:entry.actualizarMaestro||(previous?.data.kind==='survey'&&previous.data.value.actualizarMaestro)})}})
  report()
 }
 export async function queueEvidence(uid:string,value:Evidence){
@@ -120,12 +121,16 @@ export async function sync(uid:string){
    for(const item of await getQueue(uid)){
     if(item.blocked)continue
     try{
+     if(item.data.kind==='survey'&&item.data.value.actualizarMaestro){
+      const issue=validarSuperficies(item.data.value.parcela)
+      if(issue)throw Object.assign(failure(issue.error,'23514'),{issue})
+     }
      await pushTask(item)
      const current=await local.get('queue',item.id)
      if(current?.created===item.created&&equal(current.data,item.data))await local.delete('queue',item.id)
     }catch(e){
      const current=await local.get('queue',item.id)
-     if(current?.created===item.created&&equal(current.data,item.data))await local.put('queue',{...item,error:errorText(e),blocked:blocked(e)})
+     if(current?.created===item.created&&equal(current.data,item.data))await local.put('queue',{...item,error:errorText(e),blocked:blocked(e),...(e&&typeof e==='object'&&'issue' in e?{issue:e.issue as SurveyIssue}:{})})
      if(!blocked(e))break
     }
    }

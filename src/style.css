@@ -146,3 +146,7 @@ progress{accent-color:var(--color-biorural-green)}
   .input,.secondary,.field-card{border-color:var(--color-forest-deep)}
 }
 dialog.producer-drawer{position:fixed;inset:0 0 0 auto;margin:0}
+
+/* Leave the focused question visible below the fixed brand header. */
+[data-survey-field]{scroll-margin-block:calc(var(--header-height, 80px) + 1rem) 2rem}
+[data-survey-field][aria-invalid="true"]{border-color:#B8332A;outline-color:#B8332A}

@@ -9,9 +9,16 @@ import {BrandHeader} from './components/BrandHeader'
 import {ESLABONES,ESLABON_LABEL,TIPOS_CAFE,VACIO,type DatosProyecto,type Eslabon,type Expediente,type Parcela,type ResumenPublico,type Rol,type TipoEvaluacion} from './types'
 import {db,supabase} from './supabaseClient'
 import {fetchData,fetchPublic,getCached,getCachedRole,getQueue,getRole,mergePending,queueEvidence,queueSurvey,removePending,sync} from './syncService'
-import {nuevo} from './validation'
+import {errorDeSuperficie,nuevo,type SurveyIssue} from './validation'
 const message=(e:unknown)=>typeof e==='object'&&e&&'message'in e?String(e.message):'No se pudo completar la operación.'
 type Pending=Awaited<ReturnType<typeof getQueue>>
+function repairIssue(t:Pending[number]):SurveyIssue|null{
+ if(t.data.kind!=='survey')return null
+ if(t.issue)return t.issue
+ const error=t.error??''
+ if(error.includes('evaluaciones_parcela_registro_mida_check'))return {paso:6,field:'registro_mida',error:'Revisa tu respuesta de inscripción en el SIGAP del MIDA.'}
+ return errorDeSuperficie(error,t.data.value.parcela)
+}
 const publicRoute=location.pathname.replace(/\/+$/,'')==='/publico'
 function Shell({children,context}:{children:React.ReactNode;context?:string}){return <div className="brand-layout"><BrandHeader context={context}/><main className="shell py-5">{children}</main></div>}
 function OpenDashboard(){
@@ -59,19 +66,19 @@ const OFFLINE_ACCOUNT='biorural-authorized-device-v1'
 const lastAccount=()=>{try{return localStorage.getItem(OFFLINE_ACCOUNT)}catch{return null}}
 const rememberAccount=(uid:string|null)=>{try{if(uid)localStorage.setItem(OFFLINE_ACCOUNT,uid);else localStorage.removeItem(OFFLINE_ACCOUNT)}catch{/* IndexedDB remains authoritative for data. */}}
 function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
- const [data,setData]=useState(VACIO),[role,setRole]=useState<Rol|null|undefined>(undefined),[pending,setPending]=useState<Pending>([]),[online,setOnline]=useState(navigator.onLine),[error,setError]=useState(''),[notice,setNotice]=useState(''),[form,setForm]=useState<Expediente|null>(null),[promotion,setPromotion]=useState<{parcela:Parcela;stage:Eslabon}|null>(null),[catalogs,setCatalogs]=useState(false)
+ const [data,setData]=useState(VACIO),[role,setRole]=useState<Rol|null|undefined>(undefined),[pending,setPending]=useState<Pending>([]),[online,setOnline]=useState(navigator.onLine),[error,setError]=useState(''),[notice,setNotice]=useState(''),[form,setForm]=useState<Expediente|null>(null),[promotion,setPromotion]=useState<{parcela:Parcela;stage:Eslabon}|null>(null),[catalogs,setCatalogs]=useState(false),[catalogReady,setCatalogReady]=useState(false),[formIssue,setFormIssue]=useState<SurveyIssue|null>(null)
  const load=useCallback(async(known?:Rol|null)=>{
   setPending(await getQueue(uid))
-  if(!navigator.onLine){const c=await getCached(uid);if(c)setData(c);return}
+  if(!navigator.onLine){const c=await getCached(uid);if(c){setData(c);setCatalogReady(true)}return}
   const r=known===undefined?await getRole(uid):known;setRole(r)
   if(!r){setData(VACIO);return}
-  setData(await fetchData(uid));setError('')
+  setData(await fetchData(uid));setCatalogReady(true);setError('')
  },[uid])
  const refresh=useCallback(async()=>{try{await load()}catch(e){setError(message(e))}},[load])
  useEffect(()=>{
   let active=true,channel:ReturnType<ReturnType<typeof db>['channel']>|undefined,timer:number|undefined
   const contact=async()=>{
-   const c=await getCached(uid);if(active&&c)setData(c)
+   const c=await getCached(uid);if(active&&c){setData(c);setCatalogReady(true)}
    if(!navigator.onLine){const r=await getCachedRole(uid);if(active)setRole(r??null)}
    else try{const r=await getRole(uid);if(!active)return;setRole(r);if(r){rememberAccount(uid);await sync(uid);await load(r)}else rememberAccount(null)}catch(e){if(active){setRole(undefined);setError(message(e))}}
    if(active)setPending(await getQueue(uid))
@@ -84,15 +91,19 @@ function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
   void contact().then(connect).catch(e=>setError(message(e)))
   return()=>{active=false;window.clearTimeout(timer);if(channel)void db().removeChannel(channel);window.removeEventListener('online',changed);window.removeEventListener('offline',changed);window.removeEventListener('biorural-sync',synced)}
  },[uid,load,refresh])
- const save=async(x:Expediente)=>{await queueSurvey(uid,x);setForm(null);setNotice('Guardado en este dispositivo. La cola se enviará al recuperar conexión.');void sync(uid).catch(e=>setError(message(e)))}
+ const openForm=(x:Expediente|null,issue:SurveyIssue|null=null)=>{setForm(x);setFormIssue(issue)}
+ const save=async(x:Expediente,held?:SurveyIssue)=>{await queueSurvey(uid,x,held);openForm(null);setNotice(held?'Borrador guardado solo en este dispositivo. Corrige lo pendiente para enviarlo.':'Guardado en este dispositivo. La cola se enviará al recuperar conexión.');if(!held)void sync(uid).catch(e=>setError(message(e)))}
  const combined=mergePending(data,pending)
  return <Shell><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-2"><span className={'tag '+(online?'':'offline')}>{!online&&<CloudOff size={15}/>} {online?'En línea':'Sin conexión'}</span><span className="tag">{pending.length} pendientes</span></div><div className="flex flex-wrap gap-2"><button className="secondary" disabled={!online} onClick={()=>void sync(uid).finally(refresh).catch(e=>setError(message(e)))}><RefreshCw size={16}/> Sincronizar</button>{role==='coordinador'&&<button className="secondary" onClick={()=>setCatalogs(true)}>Catálogos</button>}<a className="secondary" href="/publico">Vista pública</a><button className="secondary" onClick={()=>{if(!pending.length||window.confirm('Quedan cambios sin sincronizar en este dispositivo. ¿Cerrar sesión?'))void db().auth.signOut({scope:'local'}).then(r=>{if(r.error&&online)setError(message(r.error));else{rememberAccount(null);onLocalLogout()}})}}>Salir</button></div></div>
  {error&&<p className="error mb-3" role="alert">{error}</p>}{notice&&<p className="tag mb-3" role="status">{notice}</p>}
  {role===undefined?<p className="panel">Comprobando permisos…</p>:role===null?<p className="panel">{online?'La cuenta no está habilitada para el proyecto.': 'Inicia sesión con conexión en este dispositivo antes de usarlo en campo.'}</p>:
  <>
- {pending.some(t=>t.error)&&<section className="panel mb-4"><h2 className="font-bold">Cambios aún no enviados</h2>{pending.filter(t=>t.error).map(t=><div key={t.id} className="mt-2 grid gap-1 border-t pt-2"><div>{t.data.kind==='survey'?t.data.value.productor.codigo_productor:'Evidencia de eslabón'} · {t.error}</div><div className="flex flex-wrap gap-2">{t.data.kind==='survey'&&<button className="secondary" onClick={()=>{const x=t.data.kind==='survey'?t.data.value:null;if(!x)return;const remote=data.evaluaciones.find(e=>e.parcela_id===x.parcela.id&&e.tipo_evaluacion===x.evaluacion.tipo_evaluacion);if(remote){setNotice('Se abrió la copia local con la revisión original. Si existe conflicto, conserva los datos que necesites y reabre la versión del tablero antes de reemplazarla.')}setForm(x)}}>Abrir copia local</button>}<button className="secondary" onClick={()=>{if(window.confirm('¿Descartar el cambio pendiente de este dispositivo?'))void removePending(uid,t.id)}}>Descartar</button></div></div>)}</section>}
- {form?<SurveyForm key={form.evaluacion.id} initial={form} territorios={combined.territorios.filter(t=>t.activo!==false||t.id===form.productor.territorio_id)} equivalencias={combined.equivalencias} role={role} onClose={()=>setForm(null)} onSave={save}/>:
- <Dashboard datos={combined} onNew={()=>setForm(nuevo())} onEdit={(n:Parcela,t:TipoEvaluacion)=>{const local=pending.find(q=>!q.blocked&&q.data.kind==='survey'&&q.data.value.parcela.id===n.id&&q.data.value.evaluacion.tipo_evaluacion===t);if(local?.data.kind==='survey'){setForm(local.data.value);return}const p=combined.productores.find(p=>p.id===n.productor_id),s=combined.evaluaciones.find(x=>x.parcela_id===n.id&&x.tipo_evaluacion===t);if(p)setForm(nuevo(p,n,t,s))}} onPromote={(parcela,stage)=>setPromotion({parcela,stage})}/>}
+ {!form&&pending.some(t=>t.error)&&<section className="panel mb-4"><h2 className="font-bold">Cambios aún no enviados</h2>{pending.filter(t=>t.error).map(t=>{const fix=repairIssue(t);return <div key={t.id} className="mt-2 grid min-w-0 gap-1 border-t pt-2"><div className="[overflow-wrap:anywhere]">{t.data.kind==='survey'?t.data.value.productor.codigo_productor||'Borrador sin código':'Evidencia de eslabón'} · {fix?.error??t.error}</div><div className="flex flex-wrap gap-2">{t.data.kind==='survey'&&<button className="secondary" onClick={()=>{if(t.data.kind!=='survey')return;const x=t.data.value
+  if(!fix&&data.evaluaciones.some(e=>e.parcela_id===x.parcela.id&&e.tipo_evaluacion===x.evaluacion.tipo_evaluacion)){setNotice('Se abrió la copia local con la revisión original. Si existe conflicto, reabre la versión del tablero antes de reemplazarla.')}
+  openForm(x,fix)
+ }}>{fix?'Ir a corregir':'Abrir copia local'}</button>}<button className="secondary" onClick={()=>{if(window.confirm('¿Descartar el cambio pendiente de este dispositivo?'))void removePending(uid,t.id)}}>Descartar</button></div></div>})}</section>}
+ {form?<SurveyForm key={form.evaluacion.id} initial={form} initialIssue={formIssue} territorios={combined.territorios.filter(t=>t.activo!==false||t.id===form.productor.territorio_id)} equivalencias={combined.equivalencias} role={role} online={online} catalogReady={catalogReady} onRefreshTerritory={refresh} onOpenCatalogs={role==='coordinador'?()=>setCatalogs(true):undefined} onClose={()=>openForm(null)} onSave={save}/>:
+ <Dashboard datos={combined} onNew={()=>openForm(nuevo())} onEdit={(n:Parcela,t:TipoEvaluacion)=>{const local=pending.find(q=>!q.blocked&&q.data.kind==='survey'&&q.data.value.parcela.id===n.id&&q.data.value.evaluacion.tipo_evaluacion===t);if(local?.data.kind==='survey'){openForm(local.data.value);return}const p=combined.productores.find(p=>p.id===n.productor_id),s=combined.evaluaciones.find(x=>x.parcela_id===n.id&&x.tipo_evaluacion===t);if(p)openForm(nuevo(p,n,t,s))}} onPromote={(parcela,stage)=>setPromotion({parcela,stage})}/>}
  {promotion&&<Advancement parcela={promotion.parcela} start={promotion.stage} onClose={()=>setPromotion(null)} onSave={async v=>{await queueEvidence(uid,v);setNotice('Evidencia guardada en el dispositivo. Se sincronizará al conectar.');void sync(uid).catch(e=>setError(message(e)))}}/>}
  {catalogs&&role==='coordinador'&&<Catalogs data={data} onClose={()=>setCatalogs(false)} reload={refresh}/>}</>}
  </Shell>

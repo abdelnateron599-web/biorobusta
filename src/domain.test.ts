@@ -28,3 +28,24 @@ test('observación necesita nota y solo se acepta una hectárea',()=>{
  f.evaluacion.nota_auditoria='Revisar peso';expect(validar(f,approvals)).toBeNull()
  f.parcela.area_intervenida_ha=2;expect(validar(f,approvals)?.paso).toBe(1)
 })
+
+test('superficie mínima del proyecto, límite y relación finca/café señalan la pregunta exacta',()=>{
+ const f=expediente()
+ f.parcela.superficie_total_finca_ha=2
+ f.parcela.superficie_total_cafe_ha=0.75
+ expect(validar(f,approvals)).toMatchObject({paso:1,field:'superficie_total_cafe_ha'})
+ f.parcela.superficie_total_cafe_ha=2.01
+ expect(validar(f,approvals)?.field).toBe('superficie_total_cafe_ha')
+ f.parcela.superficie_total_cafe_ha=1
+ f.parcela.superficie_total_finca_ha=99999.9999
+ expect(validar(f,approvals)?.field).toBe('superficie_total_finca_ha')
+ f.parcela.superficie_total_finca_ha=2
+ expect(validar(f,approvals)).toBeNull()
+})
+test('validación prioriza la ubicación, y en cosecha apunta al primer destino incompleto',()=>{
+ const f=expediente()
+ f.productor.territorio_id=null
+ f.evaluacion.destino_consumo_hogar_qq=null
+ expect(validar(f,approvals)).toMatchObject({paso:0,field:'territorio'})
+ expect(validar(f,approvals,4)).toMatchObject({paso:4,field:'destino_consumo_hogar_qq'})
+})
