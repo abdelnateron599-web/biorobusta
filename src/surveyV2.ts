@@ -44,6 +44,16 @@ export function stageTotal(v:SurveyV2,route:Route|undefined,stage:Stage,eq:Equiv
  const partial=rows.some((l,i)=>qty[i]===null&&l.weights[stage]?.status!=='no_aplica')
  return {total:sumKnown(qty),partial}
 }
+// Processing is a destination of fresh cherry, not a sum of outputs or sales.
+export function cherryForProcessing(v:SurveyV2,previous:number|null,eq:Equivalencia[]):number|null{
+ if(!v.lots.length)return previous??0
+ if(v.lots.some(l=>!isUsableCherryEntry(l,eq)))return null
+ return stageTotal(v,undefined,'entrada',eq).total
+}
+function isUsableCherryEntry(l:Lot,eq:Equivalencia[]){
+ const n=normalizedQQ(l.weights.entrada,'cereza',eq)
+ return n!==null&&validNumber(n)
+}
 export const saleTotal=(v:SurveyV2)=>sumKnown(v.movements.filter(x=>x.outlet==='Venta').map(x=>money(x.weight.amount,x.price)))
 export function saveFactors(v:SurveyV2,eq:Equivalencia[]):SurveyV2{
  const remember=(w:Weight,state:StageState):Weight=>({...w,factor:w.status==='medido'?(w.factor??factorFor(w.unit,state,eq)):null})
@@ -59,7 +69,8 @@ export function summarize(e:Evaluacion,v:SurveyV2,eq:Equivalencia[]):Evaluacion{
  const harvestTransport=money(v.answers.qq_transporte as number??null,v.answers.tarifa_transporte as number??null)
  if(harvestTransport!==null||v.costs.some(c=>c.operation==='Transporte final'))costs.transporte=sumKnown([harvestTransport,...v.costs.filter(c=>c.operation==='Transporte final').map(c=>money(c.qq,c.rate))])
  const official=(stage:Stage,route?:Route)=>{const s=stageTotal(v,route,stage,eq);return s.partial?null:s.total}
- return {...e,encuesta_v2:v,costos_desglose:costs,costo_monetario_total:sumKnown(Object.values(costs)),
+ const processing=cherryForProcessing(v,e.destino_procesamiento_qq,eq)
+ return {...e,encuesta_v2:v,destino_procesamiento_qq:processing??e.destino_procesamiento_qq,costos_desglose:costs,costo_monetario_total:sumKnown(Object.values(costs)),
   ...(v.lots.length?{cosecha_pergamino_qq:official('secado','despulpado'),cosecha_oro_qq:official('pilado'),cosecha_tostado_qq:official('tostado')}:{}),
   ...(v.movements.some(x=>x.outlet==='Venta')?{ingresos_ventas_total:saleTotal(v)}:{})}
 }
@@ -76,8 +87,11 @@ export function validateV2(v:SurveyV2,final:boolean,processQQ:number|null,saleCh
  const names=v.lots.map(l=>l.code.trim().toLowerCase())
  if(names.some(n=>!n)||new Set(names).size!==names.length)return err(4,'Identifica cada lote con un código distinto.')
  if(v.lots.some(l=>l.weights.entrada?.status==='no_aplica'))return err(4,'En un lote, la entrada en cereza no puede marcarse “No aplica”.')
+ const missing=v.lots.find(l=>!isUsableCherryEntry(l,eq))
+ if(missing)return err(4,'Completa la cereza de entrada del lote '+missing.code+' en quintales o en una unidad con equivalencia aprobada. Los pesos de salida no sustituyen la entrada.')
  const entry=stageTotal(v,undefined,'entrada',eq)
- if(!entry.partial&&Math.abs((entry.total??0)-(processQQ??0))>0.01)return err(4,'El total de cereza de los lotes debe coincidir con el destino “Procesamiento”.')
+ if(!v.lots.length&&(processQQ??0)>0)return err(4,'Hay cereza destinada a procesamiento. Agrega el lote e indica los quintales de cereza que entraron.')
+ if(Math.abs((entry.total??0)-(processQQ??0))>0.01)return err(4,'Revisa el total de cereza al inicio de los lotes. No uses los pesos de despulpado, secado, pilado, tostado ni venta para este cuadre.')
  const checks=new Map<string,{m:Movement;lot:Lot|undefined;total:number}>()
  for(const m of v.movements){
   const lot=lookupLot(v,m.lotId), isDirect=m.lotId==='directa'

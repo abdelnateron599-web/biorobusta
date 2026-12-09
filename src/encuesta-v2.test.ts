@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest'
-import {blankWeight,emptyV2,money,normalizedQQ,saleTotal,saveFactors,stageState,stageTotal,summarize,validateV2,type SurveyV2,type Weight} from './surveyV2'
+import {blankWeight,cherryForProcessing,emptyV2,money,normalizedQQ,saleTotal,saveFactors,stageState,stageTotal,summarize,validateV2,type SurveyV2,type Weight} from './surveyV2'
 import {nuevo,validar} from './validation'
 const weight=(amount:number):Weight=>({...blankWeight(),amount})
 const data=():SurveyV2=>({ ...emptyV2(),lots:[
@@ -61,4 +61,35 @@ describe('encuesta BioRobusta v2',()=>{
   x.productor.tecnologia_v2={horas:2}
   expect(validar(x,[])).toBeNull()
  })
+})
+
+it('150 qq de cereza procesada pueden rendir 70, 50 y 40 qq en etapas distintas y vender 30 qq tostados',()=>{
+ const f=nuevo()
+ Object.assign(f.productor,{codigo_productor:'BIO-150',nombre_completo:'Prueba sintética',territorio_id:'test'})
+ Object.assign(f.parcela,{codigo_parcela:'PAR-150',nombre_finca:'Prueba sintética'})
+ const v=emptyV2()
+ v.lots=[{id:'l',code:'D-1',route:'despulpado',weights:{entrada:weight(150),despulpado:weight(85),secado:weight(70),pilado:weight(50),tostado:weight(40)}}]
+ v.movements=[{id:'sale',lotId:'l',stage:'tostado',outlet:'Venta',weight:weight(30),destination:'Prueba',price:120}]
+ Object.assign(f.evaluacion,{estado_validacion:'validado',eslabon_actual:'1_produccion_primaria',cosecha_cereza_qq:150,
+  destino_procesamiento_qq:30,destino_venta_cereza_qq:0,destino_consumo_hogar_qq:0,destino_semilla_otros_qq:0,destino_perdidas_qq:0})
+ f.evaluacion=summarize(f.evaluacion,saveFactors(v,[]),[])
+ expect(f.evaluacion).toMatchObject({destino_procesamiento_qq:150,cosecha_cereza_qq:150,cosecha_pergamino_qq:70,cosecha_oro_qq:50,cosecha_tostado_qq:40,ingresos_ventas_total:3600})
+ expect(validar(f,[])).toBeNull()
+ expect(validateV2(v,true,f.evaluacion.destino_procesamiento_qq,0,[])).toBeNull()
+ v.movements[0]!.weight=weight(41)
+ expect(validateV2(v,true,150,0,[])).toMatchObject({step:6})
+ f.evaluacion.destino_venta_cereza_qq=1
+ expect(validar(f,[])).toMatchObject({paso:4,field:'destinos'})
+})
+it('suma entradas de ambas rutas, sin confundir una entrada desconocida con cero',()=>{
+ const v=data(), f=nuevo()
+ expect(cherryForProcessing(v,null,[])).toBe(14)
+ v.lots[1]!.weights.entrada={...weight(40),unit:'Lata'}
+ expect(cherryForProcessing(v,14,[])).toBeNull()
+ expect(validateV2(v,true,14,0,[])).toMatchObject({step:4,error:expect.stringContaining('D-01')})
+ expect(validateV2(v,false,14,0,[])).toBeNull()
+ expect(cherryForProcessing(v,14,[{id:'a',unidad_nombre:'Lata',tipo_cafe:'cereza',factor_a_quintales:0.1}])).toBe(14)
+ expect(summarize(f.evaluacion,emptyV2(),[]).destino_procesamiento_qq).toBe(0)
+ f.evaluacion.destino_procesamiento_qq=14
+ expect(summarize(f.evaluacion,emptyV2(),[]).destino_procesamiento_qq).toBe(14)
 })
