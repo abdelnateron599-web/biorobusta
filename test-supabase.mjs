@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+
+const pg = new PGlite();
+try {
+  await pg.exec(`
+    create role anon;
+    create role authenticated;
+    create schema auth;
+    create table auth.users(id uuid primary key);
+    create function auth.uid() returns uuid language sql stable as
+    $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+    grant usage on schema auth to authenticated, anon;
+    create schema storage;
+    create function storage.foldername(text) returns text[] language sql immutable as $$select (string_to_array($1,'/'))[1:greatest(cardinality(string_to_array($1,'/'))-1,0)]$$;
+    create table storage.buckets(id text primary key,name text,public boolean,file_size_limit integer,allowed_mime_types text[]);
+    create table storage.objects(id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id),name text, unique (bucket_id,name));
+    alter table storage.objects enable row level security;
+    grant usage on schema storage to authenticated,anon;
+    grant select, insert on storage.objects to authenticated;
+  `);
+  await pg.exec(await fs.readFile(new URL('./supabase-base.sql',import.meta.url),'utf8'));
+  await pg.exec(await fs.readFile(new URL('./encuesta-v2.sql',import.meta.url),'utf8'));
+  await pg.exec(await fs.readFile(new URL('./encuesta-v2.sql',import.meta.url),'utf8'));
+  const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
+  await pg.query(`insert into auth.users values ($1),($2),($3)`,[id(1),id(2),id(3)]);
+  await pg.query(`insert into public.proyecto_usuarios(user_id,rol) values ($1,'coordinador'),($2,'tecnico')`,[id(1),id(2)]);
+  const assume=async (role,user='') => {
+    await pg.exec('reset role; set role '+role);
+    await pg.query(`select set_config('request.jwt.claim.sub',$1,false)`,[user]);
+  };
+  const one=async(sql,args)=> (await pg.query(sql,args)).rows[0];
+  const fail=async(fn,code)=> { await assert.rejects(fn, e=> e.code === code,code); };
+  const put=async(key,rev,data) => (await one('select public.guardar_evaluacion($1,$2,$3::jsonb) as e',[key,rev,JSON.stringify(data)])).e;
+  await assume('anon');
+  assert.equal((await one('select public.resumen_publico() p')).p.cobertura,0);
+  await fail(()=>one('select * from public.productores'),'42501');
+  await fail(()=>put(id(31),0,{}),'42501');
+  await assume('authenticated',id(3));
+  assert.equal((await pg.query('select * from public.productores')).rows.length,0);
+  await fail(()=>put(id(31),0,{}),'42501');
+  await assume('authenticated',id(1));
+  await pg.query(`insert into public.catalogos_territorio (id,distrito,corregimiento,comunidad,lugar_poblado) values ($1,'Distrito prueba','Corr. prueba','Comunidad ficticia','Lugar ficticio')`,[id(81)]);
+  await pg.query(`insert into public.catalogos_equivalencias (unidad_nombre,tipo_cafe,factor_a_quintales,fuente) values ('Lata ensayo','cereza',0.1,'Factor sintético de prueba')`);
+  await assume('authenticated',id(2));
+  await fail(()=>pg.query(`insert into public.catalogos_equivalencias(unidad_nombre,tipo_cafe,factor_a_quintales) values('Ensayo','cereza',1)`),'42501');
+  const create=async n=>{
+    await pg.query(`insert into public.productores(id,codigo_productor,nombre_completo,territorio_id) values ($1,$2,$3,$4)`,[id(10+n), 'BIO-00'+n,'Dato ficticio '+n,id(81)]);
+    await pg.query(`insert into public.parcelas_biorural(id,productor_id,codigo_parcela) values ($1,$2,$3)`,[id(20+n),id(10+n),'BIO-P00'+n]);
+  };
+  await create(1);
+  const start={parcela_id:id(21),tipo_evaluacion:'inicial',estado_validacion:'validado',fecha_levantamiento:'2026-12-09',
+    unidad_original:'Lata ensayo',tipo_cafe_original:'cereza',cantidad_original:100,
+    destino_venta_cereza_qq:6,destino_procesamiento_qq:4,destino_consumo_hogar_qq:0,destino_semilla_otros_qq:0,destino_perdidas_qq:0,cafe_comprado_terceros_qq:9,eslabon_actual:'1_produccion_primaria',
+    costos_desglose:{insumos:0,otros:null},usa_epp:true};
+  await fail(()=>put(id(31),0,{...start,destino_venta_cereza_qq:5}),'23514');
+  await fail(()=>put(id(31),0,{...start,destino_perdidas_qq:null}),'23514');
+  await fail(()=>put(id(31),0,{...start,destino_perdidas_qq:0.010001}),'23514');
+  await fail(()=>put(id(31),0,{...start,estado_validacion:'observado'}),'23514');
+  await fail(()=>put(id(31),0,{...start,unidad_original:'Unidad inexistente'}),'23514');
+  const v=await put(id(31),0,start);
+  assert.equal(v.revision,1);
+  assert.equal(v.cosecha_cereza_qq,10);
+  assert.equal(v.cafe_comprado_terceros_qq,9);
+  assert.equal(v.costo_monetario_total,0);
+  assert.equal(v.actualizado_por,id(2));
+  assert.equal((await put(id(31),0,start)).revision,1);
+  assert.equal((await pg.query('select * from public.auditoria_evaluaciones')).rows.length,1);
+  await fail(()=>put(id(31),0,{...start,eslabon_actual:'2_postcosecha_beneficio'}),'40001');
+  await fail(()=>put(id(32),0,start),'23505');
+  await fail(()=>put(id(33),0,{...start,tipo_evaluacion:'intermedia'}),'22P02');
+  await fail(()=>pg.query('update public.evaluaciones_parcela set revision=9'),'42501');
+  await fail(()=>pg.query('update public.parcelas_biorural set area_intervenida_ha=2'),'23514');
+  await fail(()=>pg.query(`update public.parcelas_biorural set eslabon_actual='2_postcosecha_beneficio'`),'42501');
+  await assume('authenticated',id(1));
+  await pg.query("update public.catalogos_equivalencias set factor_a_quintales=0.2 where unidad_nombre='Lata ensayo'");
+  await assume('authenticated',id(2));
+  const v2=await put(id(31),1,{nota_auditoria:'Corrección sin cambio de origen'});
+  assert.equal(v2.revision,2);
+  assert.equal(v2.factor_a_quintales,0.1);
+  assert.equal(v2.cosecha_cereza_qq,10);
+  assert.equal((await pg.query('select * from public.auditoria_evaluaciones')).rows.length,2);
+  const ev=id(2)+'/'+id(81)+'.jpg';
+  await pg.query("insert into storage.objects(bucket_id,name) values ('biorural-evidencias',$1)",[ev]);
+  await pg.query(`insert into public.bitacora_cadena_valor(parcela_id,eslabon_nuevo,evidencia_url,observacion) values ($1,'2_postcosecha_beneficio',$2,'Cambio ficticio con evidencia de ensayo')`,[id(21),ev]);
+  assert.equal((await one('select eslabon_anterior from public.bitacora_cadena_valor')).eslabon_anterior,'1_produccion_primaria');
+  assert.equal((await one('select eslabon_actual from public.parcelas_biorural')).eslabon_actual,'2_postcosecha_beneficio');
+  await fail(()=>pg.query(`insert into public.bitacora_cadena_valor(parcela_id,eslabon_nuevo,evidencia_url,observacion) values ($1,'3_transformacion_tostado',$2,'Sin respaldo')`,[id(21),id(2)+'/'+id(88)+'.jpg']),'23514');
+  await assume('anon');
+  assert.equal((await one('select public.resumen_publico() p')).p.cobertura,null);
+  await assume('authenticated',id(2));
+  for(let n=2;n<=5;n++) {
+    await create(n);
+    await put(id(33+n),0,{...start,parcela_id:id(20+n),unidad_original:'Quintal',cantidad_original:10,usa_epp:n!==5});
+  }
+  await assume('anon');
+  const summary=(await one('select public.resumen_publico() p')).p;
+  assert.equal(summary.cobertura,5);
+  assert.equal(summary.productividad,10);
+  assert.deepEqual(summary.cadenas,[]); // 4 + 1 could otherwise leak a suppressed group by subtraction.
+  assert.deepEqual(summary.distritos,[{label:'Distrito prueba',total:5}]);
+  assert.equal(summary.epp,null);
+  assert.equal(JSON.stringify(summary).includes('Dato ficticio'),false);
+  await assume('authenticated',id(2));
+  assert.equal((await one('select public.encuesta_salud_habilitada() as habilitada')).habilitada,false);
+  await fail(()=>one("select public.guardar_salud_encuesta($1,'Hace un año',ARRAY['Diabetes'],true)",[id(31)]),'42501');
+  await fail(()=>one('select * from biorural_privado.salud_v2'),'42501');
+  await pg.query('update public.productores set tecnologia_v2=$1 where id=$2',[JSON.stringify({dispositivos:['Tableta'],horas:2}),id(11)]);
+  await pg.query('update public.parcelas_biorural set altitud_m=$1 where id=$2',[315,id(21)]);
+  const photo=id(2)+'/'+id(31)+'/'+id(82)+'.jpg';
+  await pg.query("insert into storage.objects(bucket_id,name) values('biorural-registros',$1)",[photo]);
+  const questionnaire={answers:{clima_ultimo_anio:'Caso ficticio'},lots:[],movements:[],costs:[]};
+  const revised=await put(id(31),2,{encuesta_v2:questionnaire,foto_registro:photo});
+  assert.deepEqual(revised.encuesta_v2,questionnaire);assert.equal(revised.foto_registro,photo);
+  assert.equal((await put(id(31),2,{encuesta_v2:questionnaire,foto_registro:photo})).revision,3);
+  await fail(()=>put(id(31),3,{encuesta_v2:{...questionnaire,answers:{...questionnaire.answers,diagnosticos:['No permitido']}}}),'23514');
+  await fail(()=>put(id(31),3,{foto_registro:id(1)+'/'+id(31)+'/'+id(82)+'.jpg'}),'23514');
+  await assume('authenticated',id(1));
+  await fail(()=>one("select public.guardar_salud_encuesta($1,'Hace un año',ARRAY['Diabetes'],true)",[id(31)]),'42501');
+  await pg.exec("reset role; update biorural_privado.config_salud_v2 set habilitada=true,referencia_aviso='AVISO FICTICIO' where id;");
+  await assume('authenticated',id(1));
+  assert.equal((await one('select public.encuesta_salud_habilitada() as habilitada')).habilitada,true);
+  await one("select public.guardar_salud_encuesta($1,'Hace un año',ARRAY['Diabetes'],true)",[id(31)]);
+  assert.equal(JSON.stringify(await one('select to_jsonb(e) as e from public.evaluaciones_parcela e where e.id=$1',[id(31)])).includes('Diabetes'),false);
+  await one('select public.guardar_salud_encuesta($1,null,ARRAY[]::text[],false)',[id(31)]);
+  await pg.exec('reset role');
+  assert.equal((await one('select count(*)::int total from biorural_privado.salud_v2')).total,0);
+  await assume('anon');
+  await fail(()=>one('select * from storage.objects'),'42501');
+  await fail(()=>one('select public.encuesta_salud_habilitada()'),'42501');
+  console.log('SQL ejecutado: RLS, conversión, validación, edición con revisiones, auditoría, bitácora y supresión pública.');
+} finally {await pg.close()}

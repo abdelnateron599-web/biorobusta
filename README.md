@@ -15,9 +15,8 @@ src/
   validation.ts                   Conversión, validación y cuadre
   types.ts                        Contratos TypeScript estrictos
   *.test.ts                       Pruebas de campo, cola y reglas
-supabase/
-  migrations/                     PostgreSQL, RLS, Storage, auditoría y agregación
-  tests/pglite.mjs                Pruebas de integración local de la migración
+supabase-base.sql                 PostgreSQL, RLS, Storage, auditoría y agregación
+test-supabase.mjs                 Pruebas de integración local de las migraciones
   README.md                       Roles, catálogos y garantías de base de datos
 public/                           Iconos, reglas de reescritura de ejemplo
 vite.config.ts                    React/Vite, Tailwind y service worker
@@ -25,7 +24,7 @@ vite.config.ts                    React/Vite, Tailwind y service worker
 React + TypeScript, Tailwind, primitivas Radix, Lucide y Recharts. Supabase para Auth, PostgreSQL, Storage y Realtime; IndexedDB para capturas locales.
 
 ## Conectar y ejecutar
-Requiere Node.js 22.12+ (verificado con Node 24). Crea un proyecto de **pruebas** de Supabase, aplica el archivo SQL de `supabase/migrations` en SQL Editor o como migración, crea/invita las cuentas y registra sus UUID en `public.proyecto_usuarios` como `coordinador` o `tecnico` (ver guía SQL). Deshabilita altas públicas si el proyecto no las necesita; la autenticación por sí sola no concede acceso a los datos. El coordinador debe registrar la jerarquía territorial y las equivalencias medidas y aprobadas. El único factor precargado es quintal a quintal (×1), por estado del café. No se inventan pesos para lata, saco ni balde.
+Requiere Node.js 22.12+ (verificado con Node 24). Crea un proyecto de **pruebas** de Supabase, aplica [supabase-base.sql](supabase-base.sql) en SQL Editor o como migración solo si el proyecto de pruebas aún no tiene el esquema BioRural, crea/invita las cuentas y registra sus UUID en `public.proyecto_usuarios` como `coordinador` o `tecnico` (ver guía SQL). Deshabilita altas públicas si el proyecto no las necesita; la autenticación por sí sola no concede acceso a los datos. El coordinador debe registrar la jerarquía territorial y las equivalencias medidas y aprobadas. El único factor precargado es quintal a quintal (×1), por estado del café. No se inventan pesos para lata, saco ni balde.
 
 ```sh
 npm ci
@@ -52,3 +51,13 @@ Compilar y probar localmente no reemplaza una prueba en el proyecto Supabase de 
 
 ## Identidad visual
 La cabecera fija `BrandHeader` reutiliza los logos adjuntos en `public/logos/`. El archivo de marca del proyecto conserva la leyenda «Proyecto BioRobusta» tal como se recibió; el rótulo de la plataforma sigue siendo BioRural. Si falta una imagen, se muestra el nombre y un icono. Inter se empaqueta localmente, junto con los logos, para no depender de fuentes remotas en campo. La paleta se define en `src/style.css` y está disponible también en Tailwind. La interfaz aumenta la opacidad de las superficies en móvil y respeta las preferencias de mayor contraste o menor transparencia.
+
+## Cuestionario de campo revisado
+El cuestionario editable está en [Cuestionario_BioRobusta.docx](Cuestionario_BioRobusta.docx). La app lo organiza en ocho pasos: Productor, Finca, Insumos, Manejo agronómico, Cosecha, Postcosecha y beneficio, Comercialización y Cierre. El corte inicial establece la línea base y el final reutiliza el mismo flujo en la misma hectárea. Los expedientes anteriores siguen visibles.
+
+Antes de publicar esta rama, aplica [encuesta-v2.sql](encuesta-v2.sql) **en un Supabase de pruebas con la migración base BioRural ya instalada**. Añade campos y un almacenamiento privado para las fotos; no reemplaza una instalación vacía. Verifica allí guardado, reconexión, permisos, enlaces firmados y el tablero público con registros ficticios antes de producción.
+
+- Los totales de los lotes se calculan por etapa, conservando la ruta y el estado del café. Una unidad sin factor conserva el dato original. El precio por unidad permite registrar una venta sin convertir artificialmente su peso.
+- Los costos por operación se proyectan al resumen histórico de costos del tablero. El transporte de la cosecha y el final se capturan por separado. Los valores ausentes no equivalen a cero.
+- La captura de salud queda **apagada**. Está separada de los datos de campo y solo puede usarse en línea por coordinación en una evaluación sincronizada, con registro explícito del consentimiento. No se guarda en el dispositivo, no entra en las métricas públicas ni se añade al historial general. Antes de activarla, ACARO debe validar propósito, aviso, responsables, permisos, retiro y eliminación de vencidos mediante una tarea administrada. No utilizar datos reales de salud durante pruebas.
+- Las fotos de registro se guardan junto con los cambios pendientes y se suben al recuperar la conexión. Si una carga no queda asociada a un expediente o se sustituye una foto, el archivo anterior queda privado; programar limpieza de archivos no referenciados conforme a la política de retención.
