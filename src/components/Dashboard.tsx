@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, ClipboardList, Leaf, Plus, Search, ShieldCheck, TrendingUp, Wallet, X } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { db } from '../supabaseClient'
-import type { DatosProyecto, Eslabon, Evaluacion, Parcela, TipoEvaluacion } from '../types'
+import { routes,routeLabel,stageTotal } from '../surveyV2'
+import type { DatosProyecto, Equivalencia, Eslabon, Evaluacion, Parcela, TipoEvaluacion } from '../types'
 
 type Vista = TipoEvaluacion | 'comparativo'
 type Estado = 'borrador' | 'observado' | 'validado'
@@ -86,8 +87,10 @@ function stats(rows: Row[], mode: Vista) {
   const finalAverage = avg(pairYields.map(p => p.end))
   const delta = finite(initialAverage) && initialAverage > 0 && finite(finalAverage)
     ? (finalAverage - initialAverage) / initialAverage * 100 : null
-  const initialFormal = (e: Evaluacion) => e.registro_sanitario_minsa === 'si' || e.registro_mida === 'si' ? true
-    : !!e.registro_sanitario_minsa || !!e.registro_mida ? false : undefined
+  const initialFormal = (e: Evaluacion) => {
+    const statuses=[e.registro_mida,e.encuesta_v2?.answers.registro_agroindustrias,e.encuesta_v2?.answers.registro_marca]
+    return statuses.includes('si') ? true : statuses.some(x=>x==='no'||x==='en_tramite') ? false : undefined
+  }
   return {
     area: selected.reduce((sum, row) => sum + (row.area ?? 0), 0),
     productivity: mode === 'comparativo' ? finalAverage : avg(selected.map(r => units(r.e.cosecha_cereza_qq, r.area))),
@@ -183,16 +186,16 @@ function FieldCard({ row, evaluation, onClick }: { row: Row; evaluation?: Evalua
   </button>
 }
 
-function EvidenceButton({path}:{path:string}){
+function EvidenceButton({path,bucket='biorural-evidencias'}:{path:string;bucket?:string}){
  const [url,setUrl]=useState(''),[err,setErr]=useState('')
  const [loading,setLoading]=useState(false)
  async function load(){
   setLoading(true);setErr('')
-  try{const res=await db().storage.from('biorural-evidencias').createSignedUrl(path,90);if(res.error)throw res.error;setUrl(res.data.signedUrl)}
+  try{const res=await db().storage.from(bucket).createSignedUrl(path,90);if(res.error)throw res.error;setUrl(res.data.signedUrl)}
   catch{setErr('No se pudo abrir la evidencia sin conexión o sin permiso.')}
   finally{setLoading(false)}
  }
- return <div className="mt-2">{!url?<button type="button" disabled={loading} className="secondary" onClick={()=>void load()}>Ver foto privada</button>:<img src={url} alt="Evidencia del cambio de eslabón" referrerPolicy="no-referrer" className="max-h-56 rounded-lg" onError={()=>{setUrl('');setErr('El enlace caducó. Vuelve a abrir la foto.')}}/>}{err&&<p role="alert" className="text-red-800">{err}</p>}</div>
+ return <div className="mt-2">{!url?<button type="button" disabled={loading} className="secondary" onClick={()=>void load()}>Ver foto privada</button>:<img src={url} alt="Fotografía privada del registro" referrerPolicy="no-referrer" className="max-h-56 rounded-lg" onError={()=>{setUrl('');setErr('El enlace caducó. Vuelve a abrir la foto.')}}/>}{err&&<p role="alert" className="text-red-800">{err}</p>}</div>
 }
 function AuditHistory({evaluacion}:{evaluacion:string}){
  const [events,setEvents]=useState<{revision:number;estado_validacion:Estado;registrado_en:string;actualizado_por:string}[]|null>(null)
@@ -204,7 +207,7 @@ function AuditHistory({evaluacion}:{evaluacion:string}){
  }
  return <div className="mt-2">{events===null?<button type="button" className="secondary" onClick={()=>void load()}>Consultar auditoría</button>:<ol className="text-xs text-slate-600">{events.map(event=><li className="break-all" key={event.revision}>Rev. {event.revision} · {ESTADOS[event.estado_validacion]} · {csvDate(event.registrado_en)} · {event.actualizado_por}</li>)}</ol>}{error&&<p role="alert" className="text-red-800">{error}</p>}</div>
 }
-function Detail({ row, onClose, onEdit, onPromote }: { row: Row; onClose: () => void; onEdit: Props['onEdit']; onPromote: Props['onPromote'] }) {
+function Detail({ row, equivalencias, onClose, onEdit, onPromote }: { row: Row; equivalencias:Equivalencia[]; onClose: () => void; onEdit: Props['onEdit']; onPromote: Props['onPromote'] }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [next, setNext] = useState<Eslabon | ''>('')
   const current = ESCALONES.findIndex(stage => row.eslabon === stage.id)
@@ -219,13 +222,18 @@ function Detail({ row, onClose, onEdit, onPromote }: { row: Row; onClose: () => 
       ['Margen', margin(e) !== null ? 'B/. ' + show(margin(e)) : '—'],
       ['Autoconsumo', finite(e?.valor_autoconsumo_calculado) ? 'B/. ' + show(e.valor_autoconsumo_calculado) : '—'],
       ['Uso de EPP', e?.usa_epp === true ? 'Sí' : e?.usa_epp === false ? 'No' : '—'],
-      ['Registro sanitario', e?.registro_sanitario_minsa === 'si' ? 'Sí' : e?.registro_sanitario_minsa === 'no' ? 'No' : e?.registro_sanitario_minsa === 'en_tramite' ? 'En trámite' : '—'],
+      ['SIGAP / MIDA', e?.registro_mida === 'si' ? 'Sí' : e?.registro_mida === 'no' ? 'No' : e?.registro_mida === 'en_tramite' ? 'En trámite' : '—'],
       ['Eslabón en la visita', nameOf(e?.eslabon_actual)],
     ]
     const label = tipo === 'inicial' ? 'Evaluación inicial' : 'Evaluación final'
     return <article className="drawer-surface rounded-xl p-4">
       <h4 className="mb-2 font-semibold">{label}</h4><Status estado={e?.estado_validacion} />
       {e ? <dl className="my-3 space-y-1">{rows.map(([key, value]) => <div key={key} className="flex justify-between gap-3 text-sm"><dt className="text-slate-600">{key}</dt><dd className="text-right font-medium">{value}</dd></div>)}</dl> : <p className="my-4 text-sm text-slate-600">Todavía no se ha levantado.</p>}
+       {e?.encuesta_v2?.lots.length ? <div className="mb-3 grid gap-2 text-sm">
+       {routes.map(route=>{const detail=e.encuesta_v2!;const count=detail.lots.filter(l=>l.route===route).length;if(!count)return null;const dry=stageTotal(detail,route,'secado',equivalencias);const gold=stageTotal(detail,route,'pilado',equivalencias);const roasted=stageTotal(detail,route,'tostado',equivalencias);return <p key={route}><strong>{routeLabel[route]} ({count})</strong><br/>Secado: {show(dry.total,' qq')}{dry.partial?' (parcial)':''} · Oro: {show(gold.total,' qq')}{gold.partial?' (parcial)':''} · Tostado: {show(roasted.total,' qq')}{roasted.partial?' (parcial)':''}</p>})}
+       </div>:null}
+      {typeof e?.encuesta_v2?.answers.observaciones==='string'&&e.encuesta_v2.answers.observaciones&&<p className="my-2 text-sm"><strong>Observaciones:</strong> {e.encuesta_v2.answers.observaciones}</p>}
+      {e?.foto_registro&&<EvidenceButton path={e.foto_registro} bucket="biorural-registros"/>}
       {e?.nota_auditoria && <p className="drawer-surface mb-3 rounded-lg p-2 text-sm"><strong>Nota de auditoría:</strong> {e.nota_auditoria}</p>}
       <button type="button" className="secondary" onClick={() => { onClose(); onEdit(row.parcela, tipo) }}>{e ? 'Editar' : 'Levantar'} {label.toLocaleLowerCase('es')}</button>
     </article>
@@ -327,7 +335,7 @@ export function Dashboard({ datos, onEdit, onPromote, onNew }: Props) {
         <div className="panel kpi-panel kpi-panel--finance p-4"><p className="flex gap-2 text-sm font-semibold"><Wallet size={17} /> Margen operativo promedio</p><p className="my-2 text-2xl font-bold">{finite(metrics.margin) ? 'B/. ' + show(metrics.margin, '/ha') : '—'}</p>
           <p className="text-xs text-slate-600">Autoconsumo aparte: {finite(metrics.self) ? 'B/. ' + show(metrics.self, '/ha') : 'sin datos'}</p></div>
         <div className="panel kpi-panel p-4"><p className="flex gap-2 text-sm font-semibold"><ShieldCheck size={17} /> EPP y formalización</p><p className="my-2 text-2xl font-bold">{show(metrics.epp, ' %')} <span className="text-base text-slate-500">/</span> {show(metrics.formal, ' %')}</p>
-          <p className="text-xs text-slate-600">Usa EPP / Registro MIDA o MINSA</p></div>
+          <p className="text-xs text-slate-600">Usa EPP / SIGAP, Agroindustrias o marca</p></div>
       </div>
     </section>
     <section aria-labelledby="pipeline-heading">
@@ -349,6 +357,6 @@ export function Dashboard({ datos, onEdit, onPromote, onNew }: Props) {
       {!master.length && <p className="panel mt-3 p-4 text-sm text-slate-600">Todavía no hay productores registrados. Agrega un productor para empezar el levantamiento inicial.</p>}
     </section>
     <ChartPanel rows={shown} mode={mode} />
-    {active && <Detail key={active.parcela.id} row={active} onClose={() => setOpen(null)} onEdit={onEdit} onPromote={onPromote} />}
+    {active && <Detail equivalencias={datos.equivalencias} key={active.parcela.id} row={active} onClose={() => setOpen(null)} onEdit={onEdit} onPromote={onPromote} />}
   </div>
 }

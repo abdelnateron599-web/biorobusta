@@ -1,31 +1,23 @@
-import {useId,useRef,useState,type ReactNode} from 'react'
+import {useRef,useState} from 'react'
 import {LocateFixed,Save} from 'lucide-react'
-import {ESLABONES,ESLABON_LABEL,TIPOS_CAFE,type Equivalencia,type Estado,type Evaluacion,type Expediente,type Territorio,type TipoCafe} from '../types'
-import {aplicarConversion,costos,cuadre,destinos,validar} from '../validation'
-type Value=string|boolean|number|string[]|null
-type Option=string|readonly [string,string]
-const pasoNames=['Productor','Hectárea testigo','Agronomía','Seguridad','Cosecha y destinos','Mano de obra y ventas','Cadena y formalización']
-const fmt=(x:number)=>new Intl.NumberFormat('es-PA',{maximumFractionDigits:3}).format(x)
+import {ESLABONES,ESLABON_LABEL,type Equivalencia,type Estado,type Evaluacion,type Expediente,type Territorio,type Rol} from '../types'
+import {cuadre,destinos,validar} from '../validation'
+import {Choices,CostsEditor,Field,LotsEditor,SalesEditor,Section,type Option,type Value} from './SurveyControls'
+import {HealthSurvey} from './HealthSurvey'
+import {displayNumber,emptyV2,factorFor,money,normalizedQQ,saveFactors,summarize,validateV2,type Answer,type SurveyV2,type Technology} from '../surveyV2'
+import {db} from '../supabaseClient'
+const pasoNames=['Productor','Finca','Insumos','Manejo agronómico','Cosecha','Postcosecha y beneficio','Comercialización','Cierre']
+const fmt=(x:number)=>displayNumber(x)
 const u=(xs:string[])=>[...new Set(xs)].sort((a,b)=>a.localeCompare(b,'es'))
 const lblDest=['Venta directa de cereza','Procesamiento para venta','Consumo del hogar','Semilla y otros','Pérdidas']
-const lblCosts=['Insumos','Fertilizantes','Control de plagas','Mano de obra pagada','Transporte','Cosecha','Procesamiento y secado','Empaque','Otros']
-function Field({label,val,onChange,kind='text',opts=[],min=0,max,integer=false,disabled=false,hint}:{label:string;val:Value;onChange:(v:Value)=>void;kind?:'text'|'number'|'date'|'select'|'bool'|'list'|'memo';opts?:Option[];min?:number;max?:number;integer?:boolean;disabled?:boolean;hint?:string}){
- const id=useId(),raw=Array.isArray(val)?val.join(', '):val===null?'':String(val)
- return <label className="block min-w-0 font-medium" htmlFor={id}>{label}
- {kind==='bool'?<select id={id} className="input" value={raw} onChange={e=>onChange(e.target.value===''?null:e.target.value==='true')} disabled={disabled}><option value="">Sin dato</option><option value="true">Sí</option><option value="false">No</option></select>:
- kind==='select'?<select id={id} className="input" value={raw} onChange={e=>onChange(e.target.value||null)} disabled={disabled}><option value="">Selecciona</option>{opts.map(o=>{const [v,t]=typeof o==='string'?[o,o]:o;return <option key={v} value={v}>{t}</option>})}</select>:
- kind==='memo'?<textarea id={id} className="input" rows={3} defaultValue={raw} onChange={e=>onChange(e.target.value||null)} maxLength={1000} disabled={disabled}/>:
- kind==='list'?<input id={id} className="input" type="text" defaultValue={raw} onChange={e=>onChange(e.target.value.split(',').map(s=>s.trim()).filter(Boolean))} aria-describedby={id+'-hint'} maxLength={900} disabled={disabled}/>:
- <input id={id} className="input" type={kind} value={raw} onChange={e=>onChange(kind==='number'?e.target.value===''?null:e.target.valueAsNumber:e.target.value||null)} min={kind==='number'?min:undefined} max={max} step={kind==='number'?integer?1:'any':undefined} inputMode={kind==='number'?integer?'numeric':'decimal':undefined} maxLength={240} disabled={disabled}/>}
- {hint||kind==='list'?<small className="mt-1 block font-normal text-slate-600" id={id+'-hint'}>{hint??'Escribe los elementos separados por coma.'}</small>:null}</label>
-}
-function Section({title,children}:{title:string;children:ReactNode}){return <fieldset className="glass-surface survey-step my-4 min-w-0 p-4"><legend className="px-2 text-base font-bold">{title}</legend><div className="grid gap-4 sm:grid-cols-2">{children}</div></fieldset>}
+const skills=['Sí','No','Con ayuda']
+const registry:Option[]=[['si','Sí'],['no','No'],['en_tramite','En trámite'],['no_aplica','No aplica']]
 const qs:Record<string,string>={
  edad:'Edad (años)',anios_cultivando_robusta:'Años cultivando robusta',dependientes_economicos:'Personas que dependen del café',superficie_total_finca_ha:'Superficie total de la finca (ha)',superficie_total_cafe_ha:'Superficie total de café (ha)',distancia_hileras_m:'Distancia entre hileras (m)',distancia_plantas_m:'Distancia entre plantas (m)',
  mo_normal_familiar:'Normal · familiar',mo_normal_contratada:'Normal · contratada',mo_cosecha_familiar:'Cosecha · familiar',mo_cosecha_contratada:'Cosecha · contratada',jornales_familiares_sin_pago:'Jornales familiares sin pago',
  usa_epp:'¿Utiliza EPP?',capacitado_agroquimicos:'¿Capacitado para aplicar agroquímicos?',tiene_botiquin:'¿Tiene botiquín?',agua_potable_jornada:'¿Tiene agua potable durante la jornada?',accidentes_12m:'¿Hubo accidentes en los últimos 12 meses?',acceso_centro_salud:'¿Tiene acceso a centro de salud?',
 }
-export function SurveyForm({initial,territorios,equivalencias,onSave,onClose}:{initial:Expediente;territorios:Territorio[];equivalencias:Equivalencia[];onSave:(x:Expediente)=>Promise<void>;onClose:()=>void}){
+export function SurveyForm({initial,territorios,equivalencias,role,onSave,onClose}:{initial:Expediente;territorios:Territorio[];equivalencias:Equivalencia[];role?:Rol;onSave:(x:Expediente)=>Promise<void>;onClose:()=>void}){
  const [x,set]=useState<Expediente>(structuredClone(initial)),[step,go]=useState(0),[error,setError]=useState(''),[gps,setGps]=useState(''),[saving,setSaving]=useState(false),[changed,setChanged]=useState(false)
  const title=useRef<HTMLHeadingElement>(null)
  const move=(i:number)=>{go(i);setError('');requestAnimationFrame(()=>title.current?.focus())}
@@ -37,34 +29,36 @@ export function SurveyForm({initial,territorios,equivalencias,onSave,onClose}:{i
  const ev=(key:keyof Evaluacion,label?:string,kind?:Parameters<typeof Field>[0]['kind'],opts?:Option[],disabled?:boolean)=><Field key={key} label={label??qs[key]??key} val={(e[key]??null) as Value} kind={kind} opts={opts} disabled={disabled} onChange={v=>evalPatch({[key]:v})}/>
  const m=(scope:'productor'|'parcela',key:string,label?:string,kind?:Parameters<typeof Field>[0]['kind'],int?:boolean)=><Field key={key} label={label??qs[key]??key} val={(x[scope] as unknown as Record<string,Value>)[key]??null} kind={kind} integer={int} onChange={v=>master(scope,key,(['codigo_productor','nombre_completo','codigo_parcela','nombre_finca'].includes(key)&&v===null)?'':v)}/>
  const setTerr=(level:'district'|'correg'|'com',v:Value)=>{const s=String(v??'');if(level==='district'){districtSet(s);corregSet('');comSet('')}else if(level==='correg'){corregSet(s);comSet('')}else comSet(s);master('productor','territorio_id',null)}
- const crop=aplicarConversion(e,equivalencias),balance=cuadre(crop)
- const units=equivalencias.filter(q=>q.activo!==false&&q.tipo_cafe===e.tipo_cafe_original).map(q=>q.unidad_nombre)
- const options=u([...units,...(e.unidad_original?[e.unidad_original]:[])])
- const convField=e.tipo_cafe_original==='cereza'?'cosecha_cereza_qq':e.tipo_cafe_original==='pergamino'?'cosecha_pergamino_qq':e.tipo_cafe_original==='oro'?'cosecha_oro_qq':e.tipo_cafe_original==='tostado'?'cosecha_tostado_qq':null
- const costValues=Object.values(e.costos_desglose??{}).filter((n):n is number=>n!==null)
- const costSum=costValues.length?costValues.reduce((a,b)=>a+b,0):null
+ const v=e.encuesta_v2??emptyV2(),technology=p.tecnologia_v2??{}, balance=cuadre(e)
+ const [photoMessage,setPhotoMessage]=useState('')
+ const vPatch=(patch:Partial<SurveyV2>)=>{setChanged(true);set(old=>({...old,evaluacion:{...old.evaluacion,encuesta_v2:{...(old.evaluacion.encuesta_v2??emptyV2()),...patch}}}))}
+ const answer=(key:string,value:Answer)=>vPatch({answers:{...v.answers,[key]:value}})
+ const extra=(key:string,label:string,kind?:Parameters<typeof Field>[0]['kind'],opts?:Option[],max?:number)=><Field key={key} label={label} kind={kind} opts={opts} max={max} val={v.answers[key]??null} onChange={q=>answer(key,q)}/>
+ const tech=(key:keyof Technology, q:Answer)=>master('productor','tecnologia_v2',{...technology,[key]:q})
+ const deviceList=Array.isArray(technology.dispositivos)?technology.dispositivos:[]
+ const cost=(key:string,label:string)=><Field key={key} label={label} kind="number" val={e.costos_desglose?.[key]??null} onChange={n=>evalPatch({costos_desglose:{...e.costos_desglose,[key]:n as number|null}})}/>
  const density=h.distancia_hileras_m&&h.distancia_plantas_m?10000/(h.distancia_hileras_m*h.distancia_plantas_m):null
  const plants=h.plantas_0_2_anios+h.plantas_3_5_anios+h.plantas_6_10_anios+h.plantas_11_15_anios+h.plantas_mas_15_anios
- const conversion=(k:keyof Evaluacion,v:Value)=>{
-  const prior=convField,adjusted={...e,[k]:v,factor_a_quintales:k==='cantidad_original'?e.factor_a_quintales:null} as Evaluacion
-  if(k==='tipo_cafe_original')adjusted.unidad_original=null
-  if(prior&&e.factor_a_quintales)adjusted[prior]=null
-  evalPatch(aplicarConversion(adjusted,equivalencias))
+ const wholeUnit=String(v.answers.cereza_unidad??e.unidad_original??'Quintal')
+ const wholeAmount=typeof v.answers.cereza_cantidad==='number'?v.answers.cereza_cantidad:null
+ const captureWhole=(amount:number|null,unit:string)=>{
+  const w=normalizedQQ({status:'medido',amount,unit},'cereza',equivalencias)
+  setChanged(true);set(old=>({...old,evaluacion:{...old.evaluacion,encuesta_v2:{...(old.evaluacion.encuesta_v2??emptyV2()),answers:{...(old.evaluacion.encuesta_v2?.answers??{}),cereza_cantidad:amount,cereza_unidad:unit}},cosecha_cereza_qq:w,unidad_original:null,cantidad_original:null,tipo_cafe_original:null,factor_a_quintales:null}}))
  }
  const fieldMapped=(k:'latitud'|'longitud',min:number,max:number)=><Field label={k==='latitud'?'Latitud':'Longitud'} val={h[k]} kind="number" min={min} max={max} onChange={v=>master('parcela',k,v)}/>
  function captureGPS(){
   if(!navigator.geolocation){setGps('GPS no disponible en este dispositivo.');return}
   setGps('Buscando ubicación…')
   navigator.geolocation.getCurrentPosition(pos=>{
-   const {latitude,longitude,accuracy}=pos.coords
-   setChanged(true);set(old=>({...old,actualizarMaestro:true,parcela:{...old.parcela,latitud:Number(latitude.toFixed(6)),longitud:Number(longitude.toFixed(6))}}));setGps('Ubicación capturada. Precisión estimada: '+Math.round(accuracy)+' m.')
+   const {latitude,longitude,accuracy,altitude}=pos.coords
+   setChanged(true);set(old=>({...old,actualizarMaestro:true,parcela:{...old.parcela,latitud:Number(latitude.toFixed(6)),longitud:Number(longitude.toFixed(6)),...(altitude!==null?{altitud_m:Math.round(altitude)}:{})}}));setGps('Ubicación capturada. Precisión estimada: '+Math.round(accuracy)+' m.')
   },()=>setGps('No se pudo captar la ubicación. Revisa el permiso de GPS o escribe las coordenadas.'),{enableHighAccuracy:true,timeout:12000,maximumAge:0})
  }
  async function save(state:Estado){
-  const candidate:Expediente={...x,productor:{...p,codigo_productor:p.codigo_productor.trim().toUpperCase()},parcela:{...h,codigo_parcela:h.codigo_parcela.trim().toUpperCase()},evaluacion:{...crop,estado_validacion:state,costo_monetario_total:costSum}}
-  if(candidate.evaluacion.unidad_original===null&&candidate.evaluacion.tipo_cafe_original===null&&candidate.evaluacion.cantidad_original===null&&candidate.evaluacion.cosecha_cereza_qq!==null){
-   Object.assign(candidate.evaluacion,{unidad_original:'Quintal',tipo_cafe_original:'cereza',cantidad_original:candidate.evaluacion.cosecha_cereza_qq,factor_a_quintales:1})
-  }
+  const prepared=saveFactors(v,equivalencias)
+  const candidate:Expediente={...x,productor:{...p,codigo_productor:p.codigo_productor.trim().toUpperCase()},parcela:{...h,codigo_parcela:h.codigo_parcela.trim().toUpperCase()},evaluacion:{...summarize(e,prepared,equivalencias),estado_validacion:state}}
+  const lotIssue=validateV2(prepared,state==='validado',e.destino_procesamiento_qq,e.destino_venta_cereza_qq,equivalencias)
+  if(lotIssue){move(lotIssue.step);setError(lotIssue.error);return}
   const result=validar(candidate,equivalencias)
   if(result){move(result.paso);setError(result.error);return}
   setSaving(true);setError('')
@@ -73,26 +67,91 @@ export function SurveyForm({initial,territorios,equivalencias,onSave,onClose}:{i
  }
  const section=[
   <><Section title="Identificación">{m('productor','codigo_productor','Código del productor')}{m('productor','nombre_completo','Nombre completo')}{m('productor','telefono','Teléfono')}{m('productor','correo','Correo electrónico')}{m('productor','edad',undefined,'number',true)}{m('productor','anios_cultivando_robusta',undefined,'number',true)}{m('productor','pertenece_organizacion','¿Pertenece a una organización?','bool')}{p.pertenece_organizacion&&m('productor','organizacion_nombre','Nombre de la organización')}{m('productor','dependientes_economicos',undefined,'number',true)}{ev('fecha_levantamiento','Fecha de levantamiento','date')}</Section>
-   <Section title="Territorio"><Field label="Distrito" val={district||null} kind="select" opts={u(territorios.map(t=>t.distrito))} onChange={v=>setTerr('district',v)}/><Field label="Corregimiento" val={correg||null} kind="select" opts={u(territorios.filter(t=>t.distrito===district).map(t=>t.corregimiento))} disabled={!district} onChange={v=>setTerr('correg',v)}/><Field label="Comunidad" val={com||null} kind="select" opts={u(territorios.filter(t=>t.distrito===district&&t.corregimiento===correg).map(t=>t.comunidad))} disabled={!correg} onChange={v=>setTerr('com',v)}/><Field label="Lugar poblado" val={p.territorio_id} kind="select" opts={territorios.filter(t=>t.distrito===district&&t.corregimiento===correg&&t.comunidad===com).map(t=>[t.id,t.lugar_poblado] as const)} disabled={!com} onChange={v=>master('productor','territorio_id',v)}/>{!territorios.length&&<p className="sm:col-span-2 text-amber-800">El coordinador debe cargar el catálogo territorial para validar.</p>}</Section></>,
-  <><Section title="Finca y hectárea testigo">{m('parcela','codigo_parcela','Código de parcela')}{m('parcela','nombre_finca','Nombre de finca')}{m('parcela','superficie_total_finca_ha',undefined,'number')}{m('parcela','superficie_total_cafe_ha',undefined,'number')}<p className="sm:col-span-2 rounded-xl bg-emerald-50 p-3">Área intervenida: <strong>1.00 ha</strong>, separada de la superficie total.</p>{fieldMapped('latitud',-90,90)}{fieldMapped('longitud',-180,180)}<div className="sm:col-span-2"><button className="secondary" type="button" onClick={captureGPS}><LocateFixed size={16}/> Capturar ubicación actual</button> <span aria-live="polite">{gps}</span></div></Section>
+   <Section title="Territorio"><Field label="Distrito" val={district||null} kind="select" opts={u(territorios.map(t=>t.distrito))} onChange={v=>setTerr('district',v)}/><Field label="Corregimiento" val={correg||null} kind="select" opts={u(territorios.filter(t=>t.distrito===district).map(t=>t.corregimiento))} disabled={!district} onChange={v=>setTerr('correg',v)}/><Field label="Comunidad" val={com||null} kind="select" opts={u(territorios.filter(t=>t.distrito===district&&t.corregimiento===correg).map(t=>t.comunidad))} disabled={!correg} onChange={v=>setTerr('com',v)}/><Field label="Lugar poblado" val={p.territorio_id} kind="select" opts={territorios.filter(t=>t.distrito===district&&t.corregimiento===correg&&t.comunidad===com).map(t=>[t.id,t.lugar_poblado] as const)} disabled={!com} onChange={v=>master('productor','territorio_id',v)}/>{!territorios.length&&<p className="sm:col-span-2 text-amber-800">El coordinador debe cargar el catálogo territorial para validar.</p>}</Section>
+   <Section title="Acceso y uso de tecnología"><Choices label="Dispositivos disponibles" val={deviceList} options={['Celular inteligente','Tableta','Computadora','Ninguno']} onChange={q=>tech('dispositivos',q.at(-1)==='Ninguno'?['Ninguno']:q.filter(y=>y!=='Ninguno'))}/>
+   <Field label="¿Tiene conexión a internet?" kind="select" opts={['Sí','No','Intermitente']} val={technology.conexion??null} onChange={q=>master('productor','tecnologia_v2',{...technology,conexion:q,...(q==='No'?{horario:null,horas:null}:{})})}/>
+   {(technology.conexion==='Sí'||technology.conexion==='Intermitente')&&<><Field label="Horario habitual de conexión" val={technology.horario??null} hint="Ejemplo: 6–8 p. m." onChange={q=>tech('horario',q)}/><Field label="Horas aproximadas de conexión por día" kind="number" max={24} val={technology.horas??null} onChange={q=>tech('horas',q)}/></>}
+   <Field label="¿Sabe unirse a reuniones virtuales?" kind="select" opts={skills} val={technology.reuniones??null} onChange={q=>master('productor','tecnologia_v2',{...technology,reuniones:q,...(q==='No'||q===null?{plataformas:[]}:{})})}/>
+   {(technology.reuniones==='Sí'||technology.reuniones==='Con ayuda')&&<Choices label="Plataformas que utiliza" options={['Zoom','Google Meet','Microsoft Teams','WhatsApp','Otra']} val={Array.isArray(technology.plataformas)?technology.plataformas:[]} onChange={q=>tech('plataformas',q)}/>}
+   {([['encuestas','¿Sabe llenar encuestas digitales?'],['qr','¿Sabe escanear códigos QR?'],['mensajes','WhatsApp: enviar mensajes'],['llamadas','WhatsApp: hacer llamadas de voz'],['videollamadas','WhatsApp: hacer videollamadas']] as const).map(([key,label])=><Field key={key} label={label} val={technology[key]??null} kind="select" opts={skills} onChange={q=>tech(key,q)}/>)}</Section></>,
+  <><Section title="Finca y hectárea testigo">{m('parcela','codigo_parcela','Código de parcela')}{m('parcela','nombre_finca','Nombre de finca')}{m('parcela','superficie_total_finca_ha',undefined,'number')}{m('parcela','superficie_total_cafe_ha',undefined,'number')}<p className="sm:col-span-2 rounded-xl bg-emerald-50 p-3">Área intervenida: <strong>1.00 ha</strong>, separada de la superficie total.</p>{fieldMapped('latitud',-90,90)}{fieldMapped('longitud',-180,180)}<Field label="Altitud (metros sobre el nivel del mar)" kind="number" val={h.altitud_m??null} min={-500} max={9000} onChange={q=>master('parcela','altitud_m',q)}/><div className="sm:col-span-2"><button className="secondary" type="button" onClick={captureGPS}><LocateFixed size={16}/> Capturar ubicación actual</button> <span aria-live="polite">{gps}</span></div></Section>
    <Section title="Siembra y servicios">{m('parcela','distancia_hileras_m',undefined,'number')}{m('parcela','distancia_plantas_m',undefined,'number')}{([['plantas_0_2_anios','Plantas de 0 a 2 años'],['plantas_3_5_anios','Plantas de 3 a 5 años'],['plantas_6_10_anios','Plantas de 6 a 10 años'],['plantas_11_15_anios','Plantas de 11 a 15 años'],['plantas_mas_15_anios','Plantas de más de 15 años']] as const).map(([k,l])=><Field key={k} label={l} val={h[k]} kind="number" integer onChange={v=>master('parcela',k,v??0)}/>)}<p className="sm:col-span-2 rounded-xl bg-emerald-50 p-3">Densidad teórica: <strong>{density?fmt(density)+' plantas/ha':'sin distancias'}</strong>. Declaradas: <strong>{fmt(plants)}</strong>. Mayores de dos años: <strong>{fmt(plants-h.plantas_0_2_anios)}</strong>.</p>{[['agua_potable','Agua potable'],['energia_electrica','Energía eléctrica'],['camino_transitable','Camino transitable']].map(([k,l])=>k&&l&&<Field key={k} label={l} val={h.servicios_basicos[k]??null} kind="bool" onChange={v=>master('parcela','servicios_basicos',{...h.servicios_basicos,[k]:v})}/>)}</Section></>,
-  <Section title="Manejo agronómico y ambiental">{ev('rango_sombra','Rango de sombra','select',['0%','1-25%','26-50%','51-75%','76-100%',['no_sabe','No sabe']])}{ev('especies_sombra','Especies de sombra','list')}{ev('tipo_abono','Tipo de abono','select',[['ninguno','Ninguno'],['organico','Orgánico'],['quimico','Químico'],['ambos','Ambos']])}
-   {(e.tipo_abono==='organico'||e.tipo_abono==='ambos')&&<Field label="Abonos orgánicos" val={e.detalle_abonos?.organicos??null} onChange={v=>evalPatch({detalle_abonos:{...e.detalle_abonos,organicos:String(v??'')}})}/>}
-   {(e.tipo_abono==='quimico'||e.tipo_abono==='ambos')&&<Field label="Fórmulas químicas" val={e.detalle_abonos?.quimicos??null} onChange={v=>evalPatch({detalle_abonos:{...e.detalle_abonos,quimicos:String(v??'')}})}/>}
-   {ev('analisis_suelo_12m','¿Análisis de suelo en los últimos 12 meses?','bool')}{ev('plagas_principales','Principales plagas','list')}{ev('enfermedades_principales','Enfermedades principales','list')}{ev('productos_control','Productos de control','list')}{ev('frecuencia_aplicacion','Frecuencia','select',['Según monitoreo','Semanal','Quincenal','Mensual','Otra','No aplica'])}{ev('destino_pulpa','Destino de la pulpa','select',['Compost','Aplicación en finca','Retiro','Otro','No aplica'])}{ev('destino_aguas_mieles','Manejo de aguas mieles','select',['Tratamiento','Reutilización','Descarga sin tratamiento','Otro','No aplica'])}{ev('conservacion_finca','Prácticas de conservación','list')}{ev('cambios_clima_3m','Cambios de clima notados en tres meses','list')}</Section>,
-  <Section title="Salud y seguridad ocupacional">{(['usa_epp','capacitado_agroquimicos','tiene_botiquin','agua_potable_jornada','accidentes_12m','acceso_centro_salud'] as const).map(k=>ev(k,undefined,'bool'))}{e.usa_epp&&ev('elementos_epp','Elementos de protección utilizados','list')}</Section>,
-  <><Section title="Declaración original y conversión"><Field label="Estado del café" val={e.tipo_cafe_original} kind="select" opts={[...TIPOS_CAFE]} onChange={v=>conversion('tipo_cafe_original',v as TipoCafe)}/><Field label="Unidad original" val={e.unidad_original} kind="select" opts={options} disabled={!e.tipo_cafe_original} onChange={v=>conversion('unidad_original',v)}/><Field label="Cantidad original" kind="number" val={e.cantidad_original} onChange={v=>conversion('cantidad_original',v)}/><p className="self-end rounded-xl bg-emerald-50 p-3">{crop.factor_a_quintales&&e.cantidad_original!==null?fmt(e.cantidad_original*crop.factor_a_quintales)+' qq ('+fmt(crop.factor_a_quintales)+' qq por unidad)':'Usa únicamente factores aprobados en el catálogo. Si ya tienes el valor en qq, puedes registrarlo directamente abajo.'}</p></Section>
-   <Section title="Cosecha propia y café comprado">{(['cosecha_cereza_qq','cosecha_pergamino_qq','cosecha_oro_qq','cosecha_tostado_qq'] as const).map((k,i)=><Field key={k} label={'Cosecha propia en '+['cereza','pergamino','oro','tostado'][i]+' (qq)'} kind="number" val={crop[k]??null} disabled={convField===k&&!!crop.factor_a_quintales&&e.cantidad_original!==null} onChange={v=>evalPatch({[k]:v})}/>)}{ev('cafe_comprado_terceros_qq','Café comprado a terceros (qq, no suma a la productividad)','number')}</Section>
-   <Section title="Destinos de cosecha propia en cereza">{destinos.map((k,i)=>ev(k,(lblDest[i]??'Destino')+' (qq)','number'))}<button type="button" className="secondary self-end" onClick={()=>evalPatch(Object.fromEntries(destinos.filter(k=>e[k]===null).map(k=>[k,0])))}>Completar destinos vacíos con 0</button></Section></>,
-  <><Section title="Mano de obra">{(['mo_normal_familiar','mo_normal_contratada','mo_cosecha_familiar','mo_cosecha_contratada','jornales_familiares_sin_pago'] as const).map(k=><Field key={k} label={qs[k]??k} val={e[k]} kind="number" integer onChange={v=>evalPatch({[k]:v})}/>)}</Section>
-   <Section title="Costos monetarios, ventas y autoconsumo · B/.">{costos.map((k,i)=><Field key={k} label={lblCosts[i]??k} val={e.costos_desglose?.[k]??null} kind="number" onChange={v=>evalPatch({costos_desglose:{...e.costos_desglose,[k]:v as number|null}})}/>)}<p className="self-end rounded-xl bg-emerald-50 p-3">Total de costos registrados: <strong>{costSum===null?'sin dato':'B/. '+fmt(costSum)}</strong>. Escribe 0 si confirmaron que no hubo gasto.</p>{ev('ingresos_ventas_total','Ingresos por ventas (B/.)','number')}{ev('valor_autoconsumo_calculado','Valor estimado del autoconsumo (B/.)','number')}{ev('lleva_registros','¿Lleva registros de ingresos y gastos?','bool')}{ev('acceso_credito','¿Tiene acceso a crédito?','bool')}</Section></>,
-  <><Section title="Cadena de valor y formalización">{ev('eslabon_actual','Eslabón durante esta evaluación','select',ESLABONES.map(k=>[k,ESLABON_LABEL[k]] as const))}{ev('infraestructura_finca','Infraestructura disponible','list')}{ev('registro_sanitario_minsa','Registro sanitario MINSA','select',['si','no','en_tramite'].map(k=>[k,k==='si'?'Sí':k==='no'?'No':'En trámite'] as const))}{ev('registro_mida','Registro MIDA','select',[['si','Sí'],['no','No'],['en_tramite','En trámite']])}{ev('documentos_legales','Documentos legales','list')}{ev('nombre_marca','Marca del café')}{ev('numero_registro','Número de registro')}{ev('canal_venta_principal','Canal de venta','select',['Intermediario','Directo','Asociación o cooperativa','Comercio','Otro','No vende'])}{ev('mercado_actual','Mercado actual','select',['local','nacional','internacional',['no_comercializa','No comercializa']])}{ev('traba_subir_eslabon','Principal traba','select',['Financiamiento','Infraestructura','Transporte','Capacitación','Formalización','Acceso a compradores','Ninguna','Otra'])}</Section>
-   <Section title="Asistencia, intervención y auditoría">{ev('asistencia_tecnica_12m','¿Recibió asistencia en los últimos 12 meses?','bool')}{e.asistencia_tecnica_12m&&ev('instituciones_asistencia','Instituciones que dieron apoyo','list')}{ev('capacitaciones_requeridas','Capacitaciones requeridas','list')}{ev('intervenciones_biorural','Intervenciones BioRural','list')}{ev('estado_intervencion','Estado de la intervención','select',['Planificada','En ejecución','Completada','No iniciada'])}{ev('nota_auditoria','Nota de auditoría','memo')}</Section></>
+  <Section title="Insumos y costos">
+   {ev('tipo_abono','Tipo de abono','select',[['ninguno','Ninguno'],['organico','Orgánico'],['quimico','Químico'],['ambos','Ambos']])}
+   {(e.tipo_abono==='organico'||e.tipo_abono==='ambos')&&<Field label="Abonos orgánicos usados" val={e.detalle_abonos?.organicos??null} onChange={q=>evalPatch({detalle_abonos:{...e.detalle_abonos,organicos:String(q??'')}})}/>}
+   {(e.tipo_abono==='quimico'||e.tipo_abono==='ambos')&&<Field label="Fórmulas químicas aplicadas" val={e.detalle_abonos?.quimicos??null} onChange={q=>evalPatch({detalle_abonos:{...e.detalle_abonos,quimicos:String(q??'')}})}/>}
+   {ev('productos_control','Productos usados para controlar plagas y enfermedades','list')}
+   {ev('frecuencia_aplicacion','Frecuencia de aplicación','select',['Según monitoreo','Semanal','Quincenal','Mensual','Otra','No aplica'])}
+   {cost('insumos','Insumos (B/.)')}{cost('fertilizantes','Fertilizantes (B/.)')}{cost('control_plagas','Control de plagas (B/.)')}
+  </Section>,
+  <><Section title="Manejo agronómico y ambiental">
+   {ev('analisis_suelo_12m','¿Realizó un análisis de suelo en los últimos 12 meses?','bool')}
+   {ev('rango_sombra','Rango de sombra','select',['0%','1-25%','26-50%','51-75%','76-100%',['no_sabe','No sabe']])}
+   {ev('especies_sombra','Especies de sombra','list')}{ev('plagas_principales','Principales plagas','list')}{ev('enfermedades_principales','Principales enfermedades','list')}
+   <Choices label="Prácticas de conservación de la finca" val={e.conservacion_finca??[]} options={['Barreras vivas','Curvas de nivel','Coberturas','Terrazas']} onChange={q=>evalPatch({conservacion_finca:q})}/>
+   {extra('clima_ultimo_anio','¿Qué cambios en el clima notó en el último año?','memo')}
+   <Choices label="Fuentes de agua en la finca" val={Array.isArray(v.answers.fuentes_agua)?v.answers.fuentes_agua:[]} options={['Quebradas','Nacientes','Ríos','Ojos de agua']} onChange={q=>vPatch({answers:{...v.answers,fuentes_agua:q,...(!q.length?{proteccion_agua:null}:{})}})}/>
+   {Array.isArray(v.answers.fuentes_agua)&&v.answers.fuentes_agua.length>0&&extra('proteccion_agua','¿Cómo protege cada fuente de agua?','memo')}
+  </Section>
+  <Section title="Seguridad durante el trabajo">{ev('usa_epp','¿Usa equipos de protección personal?','bool')}{e.usa_epp&&ev('elementos_epp','Elementos de protección usados','list')}{ev('tiene_botiquin','¿Tiene un botiquín en la finca?','bool')}{ev('acceso_centro_salud','¿Tiene acceso a un centro de salud?','bool')}</Section>
+  <HealthSurvey evaluationId={initial.evaluacion.id} eligible={role==='coordinador'&&initial.evaluacion.revision>0}/></>,
+  <><Section title="Total de cereza de la hectárea testigo">
+   <Field label="Cantidad de cosecha propia en cereza (unidad original)" kind="number" val={wholeAmount??(!('cereza_cantidad' in v.answers)?(e.tipo_cafe_original==='cereza'?e.cantidad_original:e.cosecha_cereza_qq):null)} onChange={q=>captureWhole(q as number|null,wholeUnit)}/>
+   <Field label="Unidad de la cereza" kind="select" val={wholeUnit} opts={u(['Quintal','Lata','Libra','Kilogramo','Saco','Balde',wholeUnit,...equivalencias.filter(x=>x.activo!==false&&x.tipo_cafe==='cereza').map(x=>x.unidad_nombre)])} onChange={q=>{if(q)captureWhole(wholeAmount??(!('cereza_cantidad' in v.answers)?e.cantidad_original??e.cosecha_cereza_qq:null),String(q))}}/>
+   {wholeAmount!==null&&factorFor(wholeUnit,'cereza',equivalencias)===null&&<p className="sm:col-span-2 rounded-lg bg-amber-50 p-3">No hay equivalencia aprobada para esta unidad en cereza. Puedes guardar la cantidad original como borrador.</p>}
+  </Section>
+  <LotsEditor v={v} eq={equivalencias} patch={vPatch}/>
+  <Section title="Destinos de la cosecha propia en cereza">{destinos.map((k,i)=>ev(k,lblDest[i]+' (qq)','number'))}<button type="button" className="secondary self-end" onClick={()=>evalPatch(Object.fromEntries(destinos.filter(k=>e[k]===null).map(k=>[k,0])))}>Confirmar los destinos vacíos como cero</button></Section>
+  <Section title="Mano de obra y transporte de cosecha">
+   {(['mo_normal_familiar','mo_normal_contratada','mo_cosecha_familiar','mo_cosecha_contratada','jornales_familiares_sin_pago'] as const).map(k=><Field key={k} label={qs[k]??k} val={e[k]} kind="number" integer onChange={q=>evalPatch({[k]:q})}/>)}
+   {cost('mo_pagada','Mano de obra pagada (B/.)')}{cost('cosecha','Costo de cosecha (B/.)')}
+   {extra('qq_transporte','Quintales de cereza transportados','number')}{extra('tarifa_transporte','Transporte de cosecha por quintal (B/.)','number')}
+   <output className="sm:col-span-2">Transporte de cosecha: <strong>B/. {displayNumber(money(v.answers.qq_transporte as number??null,v.answers.tarifa_transporte as number??null))}</strong></output>
+  </Section></>,
+  <><Section title="Infraestructura y secado">
+   <Choices label="Infraestructura disponible" val={e.infraestructura_finca??[]} options={['Secador','Espacio de almacenaje','Planta de procesamiento']} onChange={q=>evalPatch({infraestructura_finca:q})}/>
+   {ev('destino_pulpa','¿Qué hace con la pulpa?','select',['Compost','Aplicación en finca','Retiro','Otro','No aplica'])}
+   {ev('destino_aguas_mieles','¿Cómo maneja las aguas mieles?','select',['Tratamiento','Reutilización','Descarga sin tratamiento','Otro','No aplica'])}
+   {extra('metodo_secado','Método de secado','select',['Cama africana','Secador solar','Piso de cemento','Lona en tierra','No aplica'])}
+   {v.answers.metodo_secado&&v.answers.metodo_secado!=='No aplica'&&<>{extra('dias_secado_natural','Días de secado de la ruta natural','number')}{extra('dias_secado_despulpado','Días de secado de la ruta despulpada','number')}{extra('capacidad_secado_qq','Capacidad de secado (qq por tanda)','number')}{extra('capacidad_estado','Estado del café para esa capacidad','select',['Cereza','Pergamino'])}</>}
+  </Section><CostsEditor v={v} patch={vPatch}/></>,
+  <><Section title="Canal y mercado">
+   {ev('canal_venta_principal','Canal principal de venta','select',['Intermediario','Directo','Asociación o cooperativa','Comercio','Otro','No vende'])}
+   {ev('mercado_actual','Mercado al que vende','select',['local','nacional','internacional',['no_comercializa','No comercializa']])}
+   {ev('cafe_comprado_terceros_qq','Café comprado a terceros (qq; no se suma a la cosecha propia)','number')}
+   {ev('valor_autoconsumo_calculado','Valor estimado del autoconsumo (B/.; separado de las ventas)','number')}
+   {ev('lleva_registros','¿Lleva registros de ingresos y gastos?','bool')}{ev('acceso_credito','¿Tiene acceso a crédito?','bool')}
+   {e.ingresos_ventas_total!==null&&v.movements.length===0&&<p className="sm:col-span-2 text-sm">Ingreso previo registrado: B/. {fmt(e.ingresos_ventas_total)}. Se conserva hasta que registres las ventas desglosadas.</p>}
+  </Section><SalesEditor v={v} eq={equivalencias} patch={vPatch}/><Section title="Marca y registros">
+   {ev('nombre_marca','Marca del café')}{ev('registro_mida','¿Está inscrito como productor en el SIGAP del MIDA?','select',registry)}
+   {extra('registro_agroindustrias','¿Cuenta con registro ante Agroindustrias del MIDA?','select',registry)}
+   {extra('registro_marca','¿Cuenta con registro de marca?','select',registry)}{ev('documentos_legales','Documentos legales','list')}
+  </Section></>,
+  <><Section title="Seguimiento y beneficios de BioRural">
+   {ev('eslabon_actual','Eslabón durante esta evaluación','select',ESLABONES.map(k=>[k,ESLABON_LABEL[k]] as const))}
+   {ev('traba_subir_eslabon','Principal traba para avanzar de eslabón','select',['Financiamiento','Infraestructura','Transporte','Capacitación','Formalización','Acceso a compradores','Ninguna','Otra'])}
+   {ev('asistencia_tecnica_12m','¿Recibió asistencia en los últimos 12 meses?','bool')}{e.asistencia_tecnica_12m&&ev('instituciones_asistencia','Instituciones que dieron apoyo','list')}
+   {ev('capacitaciones_requeridas','Capacitaciones que necesita','list')}
+   <Choices label="Beneficios recibidos del proyecto" val={Array.isArray(v.answers.beneficios)?v.answers.beneficios:[]} options={['Vivero/cultivo','Beneficiado/secado','Capacitación','Otro']} onChange={q=>vPatch({answers:{...v.answers,beneficios:q,...(!q.includes('Otro')?{beneficios_otro:null}:{})}})}/>
+   {Array.isArray(v.answers.beneficios)&&v.answers.beneficios.includes('Otro')&&extra('beneficios_otro','¿Qué otro beneficio recibió?')}
+   {extra('objetivo_fondos','¿Qué cambio busca con los fondos del proyecto?','select',['Ampliar superficie de café robusta','Mejorar rendimiento del cafetal existente','Ambas acciones','Solo calidad, secado o acceso al mercado','Permisología y tramitología'])}
+  </Section><Section title="Observaciones y foto del registro">
+   {extra('observaciones','Observaciones del registro','memo')}
+   <label className="min-w-0 font-medium">Adjuntar foto privada (JPG, PNG o WebP; hasta 5 MB)<input className="input mt-1 w-full" type="file" accept="image/jpeg,image/png,image/webp" onChange={event=>{
+    const blob=event.target.files?.[0];if(!blob)return
+    if(!['image/jpeg','image/png','image/webp'].includes(blob.type)||!blob.size||blob.size>5*1024*1024){setPhotoMessage('Selecciona una foto JPG, PNG o WebP de hasta 5 MB.');event.target.value='';return}
+    setChanged(true);setPhotoMessage('Foto lista para guardar con el expediente.');set(old=>({...old,fotoRegistro:{blob,id:crypto.randomUUID()}}))
+   }}/></label>
+   {photoMessage&&<p aria-live="polite">{photoMessage}</p>}
+   {x.fotoRegistro&&<button type="button" className="secondary" onClick={()=>{set(old=>({...old,fotoRegistro:null}));setPhotoMessage('Foto pendiente retirada.')}}>Quitar foto pendiente</button>}
+   {e.foto_registro&&<button type="button" className="secondary" onClick={async()=>{const res=await db().storage.from('biorural-registros').createSignedUrl(e.foto_registro!,90);if(res.error){setPhotoMessage('No se pudo abrir la foto. Revisa conexión y permisos.');return}const a=document.createElement('a');a.href=res.data.signedUrl;a.target='_blank';a.rel='noopener noreferrer';a.click()}}>Abrir foto del expediente</button>}
+  </Section></>
+
  ]
  return <section className="panel survey-shell"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="eyebrow">Captura de campo · {e.tipo_evaluacion==='inicial'?'Evaluación inicial (línea base)':'Evaluación final'}</p><h2 className="text-2xl font-bold" tabIndex={-1} ref={title}>{pasoNames[step]}</h2></div><button type="button" className="secondary" onClick={()=>{if(!changed||window.confirm('¿Cerrar sin guardar estos cambios?'))onClose()}}>Volver al tablero</button></div>
-  <nav aria-label="Pasos de evaluación" className="my-4 flex flex-wrap gap-2">{pasoNames.map((s,i)=><button className={step===i?'button':'secondary'} key={s} aria-current={step===i?'step':undefined} onClick={()=>move(i)}>{i+1}. {s}</button>)}</nav>
+  <nav aria-label="Pasos de evaluación" className="my-4 grid grid-cols-2 gap-2 sm:grid-cols-4">{pasoNames.map((s,i)=><button className={(step===i?'button':'secondary')+' min-h-11 justify-center'} key={s} aria-current={step===i?'step':undefined} onClick={()=>move(i)}>{i+1}. {s}</button>)}</nav>
   {section[step]}{error&&<p role="alert" className="rounded-lg bg-red-50 p-3 font-semibold text-red-900">{error}</p>}
   {step===4&&<div aria-live="polite" className={'dark-glass harvest-validation sticky z-10 my-3 rounded-2xl p-3 '+(balance.balance&&balance.completo?'harvest-valid':'harvest-observed')}><strong>{balance.balance&&balance.completo?'Cuadre confirmado':'Cuadre pendiente'}</strong> · Distribuido {fmt(balance.n)} / {balance.total===null?'sin total':fmt(balance.total)} qq {balance.diferencia!==null&&' · Diferencia '+fmt(balance.diferencia)+' qq'}<progress aria-label="Porcentaje distribuido" className="block w-full" max={100} value={balance.total&&balance.total>0?Math.max(0,Math.min(100,100*balance.n/balance.total)):balance.balance?100:0}/></div>}
-  <div className="mt-5 flex flex-wrap gap-2"><button className="secondary" disabled={step===0} onClick={()=>move(step-1)}>Anterior</button>{step<6&&<button className="secondary" onClick={()=>move(step+1)}>Siguiente</button>}<button className="secondary" disabled={saving} onClick={()=>void save('borrador')}><Save size={16}/> Guardar borrador</button><button className="secondary" disabled={saving} onClick={()=>void save('observado')}>Marcar observado</button><button className="button" disabled={saving} onClick={()=>void save('validado')}>Validar y guardar</button></div>
+  <div className="mt-5 flex flex-wrap gap-2"><button className="secondary" disabled={step===0} onClick={()=>move(step-1)}>Anterior</button>{step<pasoNames.length-1&&<button className="secondary" onClick={()=>move(step+1)}>Siguiente</button>}<button className="secondary" disabled={saving} onClick={()=>void save('borrador')}><Save size={16}/> Guardar borrador</button><button className="button" disabled={saving} onClick={()=>void save('validado')}>Validar y guardar</button></div>
  </section>
 }

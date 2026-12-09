@@ -23,21 +23,24 @@ export function validar(x:Expediente,catalogo:Equivalencia[]):{paso:number;error
  if(!/^[A-Z0-9][A-Z0-9_-]{1,39}$/.test(p.codigo_productor))return {paso:0,error:'Usa un código de productor como BIO-001 (mayúsculas, números, guion o guion bajo).'}
  if(!/^[A-Z0-9][A-Z0-9_-]{1,49}$/.test(h.codigo_parcela))return {paso:1,error:'Usa un código de parcela como PAR-001.'}
  if(!h.codigo_parcela.trim()||!h.nombre_finca.trim())return {paso:1,error:'Completa el código de parcela y el nombre de la finca.'}
+ if(h.altitud_m!=null&&(!Number.isFinite(h.altitud_m)||h.altitud_m< -500||h.altitud_m>9000))return {paso:1,error:'Revisa la altitud en metros sobre el nivel del mar.'}
+ if(h.superficie_total_finca_ha!==null&&h.superficie_total_finca_ha<1||h.superficie_total_cafe_ha!==null&&h.superficie_total_cafe_ha<1||h.superficie_total_cafe_ha!==null&&h.superficie_total_finca_ha!==null&&h.superficie_total_cafe_ha>h.superficie_total_finca_ha)return {paso:1,error:'La superficie cafetalera debe cubrir la hectárea testigo y no superar el área de la finca.'}
  if(h.area_intervenida_ha!==1)return {paso:1,error:'Esta encuesta corresponde a exactamente 1.00 ha testigo.'}
  for(const [v,min,max] of [[h.latitud,-90,90],[h.longitud,-180,180]] as const)if(v!==null&&(!Number.isFinite(v)||v<min||v>max))return {paso:1,error:'Las coordenadas no son válidas.'}
  if((h.latitud===null)!==(h.longitud===null))return {paso:1,error:'Completa la latitud y la longitud juntas, o deja ambas vacías.'}
  const numbers=(o:object)=>Object.values(o).filter(v=>typeof v==='number') as number[]
- if([...numbers(p),...numbers({...h,latitud:null,longitud:null}),...numbers(e),...numbers(e.costos_desglose)].some(v=>!Number.isFinite(v)||v<0))return {paso:0,error:'Revisa los valores numéricos: no pueden ser negativos.'}
+ if([...numbers(p),...numbers({...h,latitud:null,longitud:null,altitud_m:null}),...numbers(e),...numbers(e.costos_desglose)].some(v=>!Number.isFinite(v)||v<0))return {paso:0,error:'Revisa los valores numéricos: no pueden ser negativos.'}
  if(e.estado_validacion==='observado'&&!e.nota_auditoria?.trim())return {paso:6,error:'Explica qué se debe corregir en la nota de auditoría.'}
  if(e.unidad_original!==null||e.cantidad_original!==null||e.tipo_cafe_original!==null){
   if(e.unidad_original===null||e.cantidad_original===null||e.tipo_cafe_original===null||!aplicarConversion(e,catalogo).factor_a_quintales)return {paso:4,error:'La declaración original debe indicar tipo, unidad y cantidad con una equivalencia aprobada.'}
  }
+ const horas=p.tecnologia_v2?.horas;if(typeof horas==='number'&&(!Number.isFinite(horas)||horas<0||horas>24))return {paso:0,error:'Las horas de conexión deben quedar entre 0 y 24.'}
  if(e.estado_validacion!=='validado')return null
  if(!p.territorio_id)return {paso:0,error:'Selecciona un territorio del catálogo.'}
  if(!e.fecha_levantamiento)return {paso:0,error:'Indica la fecha de levantamiento.'}
  const c=cuadre(e)
  if(!c.completo||!c.balance)return {paso:4,error:'Completa los cinco destinos (0 si no aplica) y hazlos cuadrar con la cosecha propia en cereza: tolerancia máxima de 0.01 qq.'}
- if(!e.eslabon_actual)return {paso:6,error:'Selecciona el eslabón de la evaluación.'}
+ if(!e.eslabon_actual)return {paso:7,error:'Selecciona el eslabón de la evaluación.'}
  return null
 }
 export function nuevo(productor?:Productor,parcela?:Parcela,tipo:TipoEvaluacion='inicial',evaluacion?:Evaluacion):Expediente{

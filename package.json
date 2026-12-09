@@ -8,7 +8,7 @@
   "build": "tsc --noEmit && vite build",
   "preview": "vite preview",
   "test": "vitest run",
-  "test:sql": "node supabase/tests/pglite.mjs"
+  "test:sql": "node test-supabase.mjs"
  },
  "dependencies": {
   "@fontsource-variable/inter": "^5.3.1",
