@@ -5,15 +5,16 @@ import {STATE_LABEL,STAGE_LABEL,applicableStages,blankWeight,displayNumber,money
 export type Value=string|boolean|number|string[]|null
 export type Option=string|readonly [string,string]
 type Kind='text'|'number'|'date'|'select'|'bool'|'list'|'memo'
-export function Field({label,val,onChange,kind='text',opts=[],min=0,max,integer=false,disabled=false,hint}:{label:string;val:Value;onChange:(v:Value)=>void;kind?:Kind;opts?:Option[];min?:number;max?:number;integer?:boolean;disabled?:boolean;hint?:string}){
+export function Field({label,val,onChange,kind='text',opts=[],min=0,max,integer=false,disabled=false,hint,field,error,step}:{label:string;val:Value;onChange:(v:Value)=>void;kind?:Kind;opts?:Option[];min?:number;max?:number;integer?:boolean;disabled?:boolean;hint?:string;field?:string;error?:string;step?:number}){
  const id=useId(),raw=Array.isArray(val)?val.join(', '):val===null?'':String(val)
- const props={id,className:'input w-full min-w-0',disabled,'aria-describedby':hint?id+'-hint':undefined}
+ const props={id,className:'input w-full min-w-0',disabled,'data-survey-field':field,'aria-invalid':error?true:undefined,'aria-describedby':[hint?id+'-hint':null,error?id+'-error':null].filter(Boolean).join(' ')||undefined}
  return <label className="block min-w-0 break-words font-medium" htmlFor={id}>{label}
  {kind==='bool'?<select {...props} value={raw} onChange={e=>onChange(e.target.value===''?null:e.target.value==='true')}><option value="">Sin dato</option><option value="true">Sí</option><option value="false">No</option></select>:
  kind==='select'?<select {...props} value={raw} onChange={e=>onChange(e.target.value||null)}><option value="">Selecciona</option>{opts.map(o=>{const [v,t]=typeof o==='string'?[o,o]:o;return <option key={v} value={v}>{t}</option>})}</select>:
  kind==='memo'?<textarea {...props} rows={3} value={raw} onChange={e=>onChange(e.target.value||null)} maxLength={1000}/>:
  kind==='list'?<input {...props} type="text" defaultValue={raw} onChange={e=>onChange(e.target.value.split(',').map(s=>s.trim()).filter(Boolean))} maxLength={900}/>:
- <input {...props} type={kind} value={raw} onChange={e=>onChange(kind==='number'?e.target.value===''?null:e.target.valueAsNumber:e.target.value||null)} min={kind==='number'?min:undefined} max={max} step={kind==='number'?integer?1:'any':undefined} inputMode={kind==='number'?integer?'numeric':'decimal':undefined} maxLength={240}/>}
+ <input {...props} type={kind} value={raw} onChange={e=>onChange(kind==='number'?e.target.value===''?null:e.target.valueAsNumber:e.target.value||null)} min={kind==='number'?min:undefined} max={max} step={kind==='number'?step??(integer?1:'any'):undefined} inputMode={kind==='number'?integer?'numeric':'decimal':undefined} maxLength={240}/>}
+ {error&&<small id={id+'-error'} className="mt-1 block font-semibold text-red-800">{error}</small>}
  {hint||kind==='list'?<small className="mt-1 block font-normal text-slate-600" id={id+'-hint'}>{hint??'Escribe los elementos separados por coma.'}</small>:null}</label>
 }
 export function Section({title,children}:{title:string;children:ReactNode}){return <fieldset className="glass-surface survey-step my-4 min-w-0 p-3 sm:p-4"><legend className="px-2 text-base font-bold">{title}</legend><div className="grid min-w-0 gap-4 sm:grid-cols-2">{children}</div></fieldset>}
