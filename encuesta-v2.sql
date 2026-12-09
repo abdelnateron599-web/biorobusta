@@ -1,6 +1,8 @@
 -- BioRobusta: aplicar en pruebas después de la migración base existente.
 -- Es aditiva. No borra datos históricos ni activa la captura de salud.
 begin;
+set local lock_timeout = '5s';
+set local statement_timeout = '60s';
 alter table public.productores add column if not exists tecnologia_v2 jsonb;
 alter table public.parcelas_biorural add column if not exists altitud_m numeric(8,2);
 alter table public.evaluaciones_parcela add column if not exists encuesta_v2 jsonb;
@@ -63,9 +65,9 @@ begin
   end if;
   prior := src;
   src := replace(src,anchor,anchor||E'\n     encuesta_v2=siguiente.encuesta_v2,\n     foto_registro=siguiente.foto_registro,');
-  anchor := E' if tiene_vorige then\n   update public.evaluaciones_parcela set';
-  if position(anchor in src)=0 or src=prior then raise exception 'No se detectó el bloque de actualización esperado.'; end if;
-  src := replace(src,anchor,$injected$
+  anchor := '[[:space:]]+if tiene_vorige then[[:space:]]+update public[.]evaluaciones_parcela set';
+  if src !~ anchor or src=prior then raise exception 'No se detectó el bloque de actualización esperado.'; end if;
+  src := regexp_replace(src,anchor,$injected$
  if siguiente.foto_registro is not null and (not tiene_vorige or siguiente.foto_registro is distinct from vorige.foto_registro) then
   if split_part(siguiente.foto_registro,'/',1)<>actor::text
     or split_part(siguiente.foto_registro,'/',2)<>p_id::text

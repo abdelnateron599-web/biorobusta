@@ -21,6 +21,9 @@ try {
     grant select, insert on storage.objects to authenticated;
   `);
   await pg.exec(await fs.readFile(new URL('./supabase-base.sql',import.meta.url),'utf8'));
+  const { rows:[{ definition }] } = await pg.query("select pg_get_functiondef('public.guardar_evaluacion(uuid,integer,jsonb)'::regprocedure) as definition");
+  const crlf = definition.replace(/\n/g,'\r\n');
+  await pg.exec(crlf);
   await pg.exec(await fs.readFile(new URL('./encuesta-v2.sql',import.meta.url),'utf8'));
   await pg.exec(await fs.readFile(new URL('./encuesta-v2.sql',import.meta.url),'utf8'));
   const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
