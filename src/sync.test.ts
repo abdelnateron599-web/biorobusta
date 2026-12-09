@@ -25,3 +25,24 @@ test('un conflicto queda visible en la cola sin sobrescribir la evaluación remo
  const items=await getQueue('owner');expect(items[0]).toMatchObject({blocked:true,error:'Revisión anterior'})
  await removePending('owner',items[0]!.id);expect(await getQueue('owner')).toHaveLength(0)
 })
+
+test('un borrador incompleto se guarda localmente, no se envía, y al corregirse conserva el mismo identificador',async()=>{
+ const record=nuevo();record.actualizarMaestro=false
+ const issue={paso:0,field:'territorio',error:'El catálogo no está disponible.'}
+ fixture.result={error:null}
+ fixture.calls.length=0
+ await queueSurvey('owner',record,issue);await sync('owner')
+ const pending=(await getQueue('owner'))[0]!
+ expect(pending).toMatchObject({blocked:true,issue});expect(fixture.calls).toHaveLength(0)
+ record.productor.territorio_id='fake-only'
+ await queueSurvey('owner',record);expect((await getQueue('owner'))[0]!.id).toBe(pending.id)
+ await sync('owner');expect(fixture.calls).toEqual([record.evaluacion.id]);expect(await getQueue('owner')).toHaveLength(0)
+})
+test('un registro viejo con menos de 1 ha se detiene antes de escribir productor o finca',async()=>{
+ const record=nuevo();record.parcela.superficie_total_cafe_ha=0.8
+ fixture.calls.length=0
+ await queueSurvey('owner',record);await sync('owner')
+ const row=(await getQueue('owner'))[0]!
+ expect(row).toMatchObject({blocked:true,issue:{paso:1,field:'superficie_total_cafe_ha'}})
+ expect(fixture.calls).toHaveLength(0);await removePending('owner',row.id)
+})
