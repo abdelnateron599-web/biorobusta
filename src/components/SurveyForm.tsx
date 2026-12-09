@@ -4,12 +4,12 @@ import {ESLABONES,ESLABON_LABEL,type Equivalencia,type Estado,type Evaluacion,ty
 import {cuadre,destinos,validar,validarSuperficies,type SurveyIssue} from '../validation'
 import {Choices,CostsEditor,Field,LotsEditor,SalesEditor,Section,type Option,type Value} from './SurveyControls'
 import {HealthSurvey} from './HealthSurvey'
-import {displayNumber,emptyV2,factorFor,money,normalizedQQ,saveFactors,summarize,validateV2,type Answer,type SurveyV2,type Technology} from '../surveyV2'
+import {cherryForProcessing,displayNumber,emptyV2,factorFor,money,normalizedQQ,saveFactors,summarize,validateV2,type Answer,type SurveyV2,type Technology} from '../surveyV2'
 import {db} from '../supabaseClient'
 const pasoNames=['Productor','Finca','Insumos','Manejo agronómico','Cosecha','Postcosecha y beneficio','Comercialización','Cierre']
 const fmt=(x:number)=>displayNumber(x)
 const u=(xs:string[])=>[...new Set(xs)].sort((a,b)=>a.localeCompare(b,'es'))
-const lblDest=['Venta directa de cereza','Procesamiento para venta','Consumo del hogar','Semilla y otros','Pérdidas']
+const lblDest=['Venta directa de cereza','Cereza enviada a procesamiento','Consumo del hogar','Semilla y otros','Pérdidas de cereza antes de procesar']
 const skills=['Sí','No','Con ayuda']
 const registry:Option[]=[['si','Sí'],['no','No'],['en_tramite','En trámite'],['no_aplica','No aplica']]
 const qs:Record<string,string>={
@@ -46,9 +46,13 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
  const ev=(key:keyof Evaluacion,label?:string,kind?:Parameters<typeof Field>[0]['kind'],opts?:Option[],disabled?:boolean)=><Field key={key} {...checks(key)} label={label??qs[key]??key} val={(e[key]??null) as Value} kind={kind} opts={opts} disabled={disabled} onChange={v=>evalPatch({[key]:v})}/>
  const m=(scope:'productor'|'parcela',key:string,label?:string,kind?:Parameters<typeof Field>[0]['kind'],int?:boolean)=><Field key={key} {...checks(key)} label={label??qs[key]??key} val={(x[scope] as unknown as Record<string,Value>)[key]??null} kind={kind} integer={int} min={key.startsWith('superficie_total_')?1:undefined} max={key==='superficie_total_cafe_ha'?(h.superficie_total_finca_ha!==null&&h.superficie_total_finca_ha>=1?Math.min(h.superficie_total_finca_ha,99999.999):99999.999):key==='superficie_total_finca_ha'?99999.999:undefined} step={key.startsWith('superficie_total_')?0.001:undefined} hint={key.startsWith('superficie_total_')?'En hectáreas. El mínimo del proyecto es 1 ha.':undefined} onChange={v=>master(scope,key,(['codigo_productor','nombre_completo','codigo_parcela','nombre_finca'].includes(key)&&v===null)?'':v)}/>
  const setTerr=(level:'district'|'correg'|'com',v:Value)=>{setIssue(null);const s=String(v??'');if(level==='district'){districtSet(s);corregSet('');comSet('')}else if(level==='correg'){corregSet(s);comSet('')}else comSet(s);master('productor','territorio_id',null)}
- const v=e.encuesta_v2??emptyV2(),technology=p.tecnologia_v2??{}, balance=cuadre(e)
+ const v=e.encuesta_v2??emptyV2(),technology=p.tecnologia_v2??{}
+ const [preserveLegacyProcessing,setPreserveLegacyProcessing]=useState(true)
+ const priorProcessing=preserveLegacyProcessing?e.destino_procesamiento_qq:null
+ const processing=cherryForProcessing(v,priorProcessing,equivalencias)
+ const balance=cuadre({...e,destino_procesamiento_qq:processing})
  const [photoMessage,setPhotoMessage]=useState('')
- const vPatch=(patch:Partial<SurveyV2>)=>{setChanged(true);set(old=>({...old,evaluacion:{...old.evaluacion,encuesta_v2:{...(old.evaluacion.encuesta_v2??emptyV2()),...patch}}}))}
+ const vPatch=(patch:Partial<SurveyV2>)=>{if(patch.lots){setPreserveLegacyProcessing(false);if(issue?.field==='lotes'||issue?.field==='destinos')setIssue(null)}setChanged(true);set(old=>({...old,evaluacion:{...old.evaluacion,encuesta_v2:{...(old.evaluacion.encuesta_v2??emptyV2()),...patch}}}))}
  const answer=(key:string,value:Answer)=>vPatch({answers:{...v.answers,[key]:value}})
  const extra=(key:string,label:string,kind?:Parameters<typeof Field>[0]['kind'],opts?:Option[],max?:number)=><Field key={key} {...checks(key)} label={label} kind={kind} opts={opts} max={max} val={v.answers[key]??null} onChange={q=>answer(key,q)}/>
  const tech=(key:keyof Technology, q:Answer)=>master('productor','tecnologia_v2',{...technology,[key]:q})
@@ -73,7 +77,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
  }
  function prepare(state:Estado){
   const prepared=saveFactors(v,equivalencias)
-  const candidate:Expediente={...x,productor:{...p,codigo_productor:p.codigo_productor.trim().toUpperCase()},parcela:{...h,codigo_parcela:h.codigo_parcela.trim().toUpperCase()},evaluacion:{...summarize(e,prepared,equivalencias),estado_validacion:state}}
+  const candidate:Expediente={...x,productor:{...p,codigo_productor:p.codigo_productor.trim().toUpperCase()},parcela:{...h,codigo_parcela:h.codigo_parcela.trim().toUpperCase()},evaluacion:{...summarize({...e,destino_procesamiento_qq:priorProcessing},prepared,equivalencias),estado_validacion:state}}
   return {prepared,candidate}
  }
  function firstIssue(state:Estado,onlyStep?:number):SurveyIssue|null{
@@ -81,8 +85,8 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   const main=validar(candidate,equivalencias,onlyStep)
   if(main?.field==='territorio')return territoryIssue
   if(state==='validado'&&(onlyStep===undefined||onlyStep===0)&&!current&&(!main||main.paso>0))return territoryIssue
-  const lot=validateV2(prepared,state==='validado',e.destino_procesamiento_qq,e.destino_venta_cereza_qq,equivalencias)
-  return lot&&(onlyStep===undefined||onlyStep===lot.step)&&(!main||lot.step<main.paso)?{paso:lot.step,error:lot.error,field:{4:'lotes',5:'costos',6:'ventas'}[lot.step]}:main
+  const lot=validateV2(prepared,state==='validado',candidate.evaluacion.destino_procesamiento_qq,candidate.evaluacion.destino_venta_cereza_qq,equivalencias)
+  return lot&&(onlyStep===undefined||onlyStep===lot.step)&&(!main||lot.step<main.paso||(lot.step===4&&main.paso===4&&['destinos','destino_procesamiento_qq'].includes(main.field??'')))?{paso:lot.step,error:lot.error,field:{4:'lotes',5:'costos',6:'ventas'}[lot.step]}:main
  }
  function next(){
   const relevant=firstIssue((step===0&&districtOptions.length>0)||step===4?'validado':'borrador',step)
@@ -146,7 +150,16 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
    {wholeAmount!==null&&factorFor(wholeUnit,'cereza',equivalencias)===null&&<p className="sm:col-span-2 rounded-lg bg-amber-50 p-3">No hay equivalencia aprobada para esta unidad en cereza. Puedes guardar la cantidad original como borrador.</p>}
   </Section>
   <div data-survey-field="lotes" tabIndex={-1}><LotsEditor v={v} eq={equivalencias} patch={vPatch}/></div>
-  <div data-survey-field="destinos" tabIndex={-1}><Section title="Destinos de la cosecha propia en cereza">{destinos.map((k,i)=>ev(k,lblDest[i]+' (qq)','number'))}<button type="button" className="secondary self-end" onClick={()=>evalPatch(Object.fromEntries(destinos.filter(k=>e[k]===null).map(k=>[k,0])))}>Confirmar los destinos vacíos como cero</button></Section></div>
+  <div data-survey-field="destinos" tabIndex={-1}><Section title="Distribución de la cereza fresca">
+   <div className="sm:col-span-2 rounded-xl bg-emerald-50 p-3">
+    <span id="cereza-proceso-label" className="font-semibold">Cereza enviada a procesamiento</span>
+    <output aria-labelledby="cereza-proceso-label" className="mt-1 block text-xl font-bold">{processing===null?'Pendiente de calcular':fmt(processing)+' qq'}</output>
+    <p className="mt-1 text-sm">{processing===null?'Completa la entrada en cereza de todos los lotes, en quintales o con una equivalencia aprobada.':!v.lots.length&&(priorProcessing??0)>0?'Este es el valor del registro anterior. Agrega los lotes para confirmarlo.':'Cálculo automático: suma la cereza al inicio de cada lote. No incluye el peso de etapas posteriores ni el café tostado vendido.'}</p>
+    {!v.lots.length&&(priorProcessing??0)>0&&<button type="button" className="secondary mt-2" onClick={()=>{setPreserveLegacyProcessing(false);setChanged(true);setIssue(null)}}>Confirmar que no se procesó cereza</button>}
+   </div>
+   {destinos.map((k,i)=>k==='destino_procesamiento_qq'?null:ev(k,lblDest[i]+' (qq)','number'))}
+   <button type="button" className="secondary self-end" onClick={()=>evalPatch(Object.fromEntries(destinos.filter(k=>k!=='destino_procesamiento_qq'&&e[k]===null).map(k=>[k,0])))}>Confirmar los destinos vacíos como cero</button>
+  </Section></div>
   <Section title="Mano de obra y transporte de cosecha">
    {(['mo_normal_familiar','mo_normal_contratada','mo_cosecha_familiar','mo_cosecha_contratada','jornales_familiares_sin_pago'] as const).map(k=><Field key={k} {...checks(k)} label={qs[k]??k} val={e[k]} kind="number" integer onChange={q=>evalPatch({[k]:q})}/>)}
    {cost('mo_pagada','Mano de obra pagada (B/.)')}{cost('cosecha','Costo de cosecha (B/.)')}
@@ -197,7 +210,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   <nav aria-label="Pasos de evaluación" className="my-4 grid grid-cols-2 gap-2 sm:grid-cols-4">{pasoNames.map((s,i)=><button className={(step===i?'button':'secondary')+' min-h-11 justify-center'} key={s} aria-current={step===i?'step':undefined} onClick={()=>move(i)}>{i+1}. {s}</button>)}</nav>
   {issue&&<p role="alert" tabIndex={-1} data-survey-message className="rounded-lg bg-red-50 p-3 font-semibold text-red-900">{issue.error}</p>}
   {section[step]}{error&&<p role="alert" className="rounded-lg bg-red-50 p-3 font-semibold text-red-900">{error}</p>}
-  {step===4&&<div aria-live="polite" className={'dark-glass harvest-validation sticky z-10 my-3 rounded-2xl p-3 '+(balance.balance&&balance.completo?'harvest-valid':'harvest-observed')}><strong>{balance.balance&&balance.completo?'Cuadre confirmado':'Cuadre pendiente'}</strong> · Distribuido {fmt(balance.n)} / {balance.total===null?'sin total':fmt(balance.total)} qq {balance.diferencia!==null&&' · Diferencia '+fmt(balance.diferencia)+' qq'}<progress aria-label="Porcentaje distribuido" className="block w-full" max={100} value={balance.total&&balance.total>0?Math.max(0,Math.min(100,100*balance.n/balance.total)):balance.balance?100:0}/></div>}
+  {step===4&&<div aria-live="polite" className={'dark-glass harvest-validation sticky z-10 my-3 rounded-2xl p-3 '+(balance.balance&&balance.completo?'harvest-valid':'harvest-observed')}><strong>{balance.balance&&balance.completo?'Cereza cuadrada':'Cuadre de cereza pendiente'}</strong> · Distribuida {fmt(balance.n)} / {balance.total===null?'sin total':fmt(balance.total)} qq {balance.completo&&balance.diferencia!==null&&' · Diferencia '+fmt(balance.diferencia)+' qq'}<progress aria-label="Porcentaje distribuido" className="block w-full" max={100} value={balance.total&&balance.total>0?Math.max(0,Math.min(100,100*balance.n/balance.total)):balance.balance?100:0}/></div>}
   <div className="mt-5 flex flex-wrap gap-2"><button className="secondary" disabled={step===0} onClick={()=>move(step-1)}>Anterior</button>{step<pasoNames.length-1&&<button className="secondary" onClick={next}>Siguiente</button>}<button className="secondary" disabled={saving} onClick={()=>void save('borrador')}><Save size={16}/> Guardar borrador</button><button className="button" disabled={saving} onClick={()=>void save('validado')}>Validar y guardar</button></div>
  </section>
 }
