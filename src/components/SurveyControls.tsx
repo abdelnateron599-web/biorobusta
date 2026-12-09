@@ -37,7 +37,7 @@ export function WeightFields({value,state,eq,onChange,withStatus=true}:{value:We
 export function LotsEditor({v,eq,patch}:{v:SurveyV2;eq:Equivalencia[];patch:(v:Partial<SurveyV2>)=>void}){
  const update=(id:string,changes:Partial<Lot>)=>patch({lots:v.lots.map(l=>l.id===id?{...l,...changes}:l)})
  return <><Section title="Pesos por lote: natural y despulpado">
- <p className="sm:col-span-2">Registra cada tanda desde la cereza de entrada hasta su última etapa. No sumes el peso del mismo café en diferentes etapas.</p>
+ <p className="sm:col-span-2">El peso de entrada es la cereza fresca antes de procesar. Cada salida registra el peso real después de esa etapa y puede ser menor. La cosecha solo se cuadra con las entradas de cereza, no con las salidas.</p>
  {v.lots.map((l,i)=><div key={l.id} className={boxes}><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Lote {i+1}{l.code?' · '+l.code:''}</h3><Remove label="Quitar lote" onClick={()=>patch({lots:v.lots.filter(t=>t.id!==l.id),movements:v.movements.filter(t=>t.lotId!==l.id),costs:v.costs.filter(t=>t.lotId!==l.id)})}/></div>
  <div className="grid gap-3 sm:grid-cols-2"><Field label="Código de lote o tanda" val={l.code} onChange={code=>update(l.id,{code:String(code??'')})}/><Field label="Ruta de procesamiento" kind="select" val={l.route} opts={routes.map(x=>[x,routeLabel[x]])} onChange={route=>{
   if(route!=='natural'&&route!=='despulpado'||route===l.route)return
@@ -49,7 +49,7 @@ export function LotsEditor({v,eq,patch}:{v:SurveyV2;eq:Equivalencia[];patch:(v:P
  </div>)}
  <button type="button" className="secondary min-h-11" disabled={v.lots.length>=40} onClick={()=>patch({lots:[...v.lots,{id:fresh(),code:'',route:'natural',weights:{}}]})}>Añadir lote</button>
  </Section><Section title="Totales por etapa">
- <p className="sm:col-span-2">Solo se suman pesos normalizados de la misma etapa. En secado mantenemos separados los estados; el total es el volumen que completó esa operación.</p>
+ <p className="sm:col-span-2">Cada fila es independiente: no se suman etapas entre sí. En secado se muestran las dos rutas por separado y el total de la operación.</p>
  {stages.map(s=><div className={boxes} key={s}><strong>{STAGE_LABEL[s]}</strong><div className="mt-2 grid grid-cols-3 gap-2 text-sm">{[...routes,undefined].map((r,i)=>{const t=stageTotal(v,r,s,eq);return <div key={i}><span className="block text-slate-700">{r?routeLabel[r]:'Total'}</span>{t.total===null?'—':displayNumber(t.total)+' qq'}{t.partial&&<small className="block text-amber-800">Incompleto</small>}</div>})}</div></div>)}
  </Section></>
 }
