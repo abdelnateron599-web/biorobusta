@@ -1,3 +1,4 @@
+import {validBrix} from './analysisEvidence'
 import {MAX_PLANTAS_POR_RANGO,RANGOS_SIEMBRA} from './siembras'
 import type {Equivalencia,Evaluacion,Expediente,Parcela,Productor,TipoEvaluacion} from './types'
 export const destinos=['destino_venta_cereza_qq','destino_procesamiento_qq','destino_consumo_hogar_qq','destino_semilla_otros_qq','destino_perdidas_qq'] as const
@@ -44,6 +45,9 @@ export function errorDeSuperficie(error:string,h:Parcela):SurveyIssue|null{
  const field=error.includes(cafe)?cafe:finca
  return validarSuperficies(h)??issue(1,field,'Revisa la superficie ingresada: debe cubrir la hectárea testigo y el área de café no puede superar el área de la finca.')
 }
+export function validarBrix(value:number|null|undefined):SurveyIssue|null{
+ return validBrix(value)?null:issue(3,'grados_brix','Indica un valor entre 0 y 100 °Bx.')
+}
 export function validar(x:Expediente,catalogo:Equivalencia[],onlyStep?:number):SurveyIssue|null{
  const {productor:p,parcela:h,evaluacion:e}=x
  const check=(step:number)=>onlyStep===undefined||onlyStep===step
@@ -82,6 +86,7 @@ export function validar(x:Expediente,catalogo:Equivalencia[],onlyStep?:number):S
    for(const k of [sembradas,renovadas])
     if(outside(h[k]??null,0,MAX_PLANTAS_POR_RANGO,true))return issue(1,k,'Indica un número entero de plantas entre 0 y 100 000.')
  }
+ if(check(3)){const brix=validarBrix(e.grados_brix);if(brix)return brix}
  if(check(4)){
   if(e.unidad_original!==null||e.cantidad_original!==null||e.tipo_cafe_original!==null){
    if(e.unidad_original===null||e.cantidad_original===null||e.tipo_cafe_original===null||!aplicarConversion(e,catalogo).factor_a_quintales)return issue(4,'cosecha_cereza_qq','La declaración original debe indicar tipo, unidad y cantidad con una equivalencia aprobada.')

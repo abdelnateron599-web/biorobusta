@@ -1,3 +1,4 @@
+import {analysisSlots} from './analysisEvidence'
 import type {Evaluacion,Expediente,Parcela,Productor} from './types'
 
 export type ReviewScope = 'productor'|'parcela'|'evaluacion'
@@ -64,9 +65,11 @@ export function getReviewFields(x:Expediente,remote:SurveyRemote):ReviewField[]{
   const finance=scope==='evaluacion'&&financialChanged(x.evaluacion,remoteRow as Evaluacion)
   const pendingPhoto=scope==='evaluacion'&&!!x.fotoRegistro
   const keys=Object.keys(x[scope]);if(pendingPhoto&&!keys.includes('foto_registro'))keys.push('foto_registro')
+  const pendingAttachments=scope==='evaluacion'?analysisSlots.filter(slot=>x.adjuntosAnalisis?.[slot]):[]
+  for(const slot of pendingAttachments)if(!keys.includes(slot))keys.push(slot)
   const rows:ReviewField[]=keys.flatMap(key=>{
    if(excluded[scope].has(key)||scope==='evaluacion'&&isSoilKey(key)||finance&&finances.some(k=>k===key))return []
-   const local=pendingPhoto&&key==='foto_registro'?'Nueva foto pendiente':row(x[scope])[key],actual=row(remoteRow)[key]
+   const local=pendingPhoto&&key==='foto_registro'?'Nueva foto pendiente':pendingAttachments.some(slot=>slot===key)?'Nuevo adjunto pendiente':row(x[scope])[key],actual=row(remoteRow)[key]
    // An absent optional column means this version of the app didn't edit it.
    if(local===undefined||(scope==='evaluacion'&&key==='encuesta_v2'
      ?sameSurveyValue(sansFinancialRevision(x.evaluacion.encuesta_v2),sansFinancialRevision((remoteRow as Evaluacion).encuesta_v2))
@@ -110,5 +113,7 @@ export function stageConflictReview(x:Expediente,remote:SurveyRemote,choices:Rec
  }
  // Keep an explicitly chosen pending photo unless the user selected the current photo.
  if(choices['evaluacion:foto_registro']==='actual')staged.fotoRegistro=null
+ for(const slot of analysisSlots)if(choices['evaluacion:'+slot]==='actual')
+  staged.adjuntosAnalisis={...staged.adjuntosAnalisis,[slot]:null}
  return staged
 }
