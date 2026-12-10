@@ -43,7 +43,7 @@ describe('encuesta BioRobusta v2',()=>{
  })
  it('proyecta costos del lote al resumen sin duplicar los rubros históricos',()=>{
   const x=nuevo();x.evaluacion.costos_desglose={insumos:20,procesamiento_secado:100,transporte:100}
-  const d=data();d.answers.qq_transporte=10;d.answers.tarifa_transporte=2
+  const d=data();d.answers.qq_transporte=10;d.answers.tarifa_transporte=2;d.answers.conciliacion_procesamiento='detalle';d.answers.conciliacion_transporte='detalle'
   d.costs=[{id:'a',lotId:'n',operation:'Secado',state:'cereza',qq:10,rate:1},{id:'b',lotId:'n',operation:'Transporte final',state:'oro',qq:5,rate:3}]
   const result=summarize(x.evaluacion,d,[])
   expect(result.costos_desglose).toMatchObject({procesamiento_secado:10,transporte:35,insumos:20})
