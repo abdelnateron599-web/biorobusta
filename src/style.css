@@ -427,6 +427,10 @@ body{
 .brand-header__caption strong{font-size:.875rem;color:#244b37}
 .brand-lockup__divider{background:#9fb5a8}
 .brand-logo{background:none}
+/* Blend the white mattes into the light header without altering the logo files. */
+.brand-header__inner{isolation:isolate}
+.brand-logo__image{mix-blend-mode:multiply}
+@media(forced-colors:active){.brand-logo__image{mix-blend-mode:normal}}
 .panel,.glass-surface{
  background:#fff;backdrop-filter:none;box-shadow:var(--surface-shadow);
  border-color:var(--frame);
