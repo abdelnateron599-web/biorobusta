@@ -32,6 +32,9 @@ try {
   const profileMigration=await fs.readFile(new URL('./perfil-productor.sql',import.meta.url),'utf8');
   await pg.exec(profileMigration);
   await pg.exec(profileMigration);
+  const financialMigration=await fs.readFile(new URL('./proteccion-totales.sql',import.meta.url),'utf8');
+  await pg.exec(financialMigration);
+  await pg.exec(financialMigration);
   const fieldSurvey = {
     answers:{otros_insumos_finca:['Semillas o plantones'],otros_insumos_detalle:null,
       canales_venta:['directo','asociacion'],canal_venta_otro:null,mercados_venta:['local','nacional'],
@@ -164,5 +167,36 @@ try {
   const publicText=JSON.stringify((await one('select public.resumen_publico() p')).p);
   for(const key of ['nivel_estudios','carne_blanco','carne_verde','Diabetes','diagnosticos','ultima_atencion'])assert.equal(publicText.includes(key),false);
   await fail(()=>one('select public.encuesta_salud_habilitada()'),'42501');
+  // Legacy and cached-client tests use unrelated existing farms and otherwise empty final cuts.
+  await assume('authenticated',id(2));
+  const dry={id:'secado',lotId:'lote',operation:'Secado',state:'cereza',qq:4,rate:null,total:180};
+  const lot={id:'lote',code:'LOT-001',route:'natural',weights:{}};
+  const sale={id:'venta',lotId:'directa',stage:'entrada',outlet:'Venta',weight:{amount:2,unit:'Quintal',status:'medido',factor:1},price:200,destination:'Comprador ficticio'};
+  const enc=(answers={},costs=[dry],movements=[sale])=>({answers,lots:[lot],costs,movements});
+  await put(id(71),0,{parcela_id:id(22),tipo_evaluacion:'final',costos_desglose:{insumos:10,procesamiento_secado:150,empaque:40,transporte:20},ingresos_ventas_total:1000,destino_venta_cereza_qq:2});
+  let fin=await put(id(71),1,{encuesta_v2:enc(),costos_desglose:{insumos:10,procesamiento_secado:180,empaque:null,transporte:20},ingresos_ventas_total:400});
+  assert.equal(fin.costo_monetario_total,220);assert.equal(fin.ingresos_ventas_total,1000);
+  assert.deepEqual(fin.costos_desglose,{insumos:10,procesamiento_secado:150,empaque:40,transporte:20});
+  assert.equal(fin.encuesta_v2.answers.conciliacion_ventas,'conservar');
+  fin=await put(id(71),2,{encuesta_v2:enc({conciliacion_revision:2,conciliacion_procesamiento:'detalle',conciliacion_ventas:'detalle'})});
+  assert.equal(fin.costo_monetario_total,250);assert.equal(fin.ingresos_ventas_total,400);
+  // The installed-but-cached app may copy the previous mode and revision. It may not
+  // replace previously confirmed totals with new, completed but partial lines.
+  fin=await put(id(71),3,{encuesta_v2:enc(fin.encuesta_v2.answers,[{...dry,total:20}],[{...sale,price:20}]),costos_desglose:{procesamiento_secado:20},ingresos_ventas_total:40});
+  assert.equal(fin.costo_monetario_total,250);assert.equal(fin.ingresos_ventas_total,400);
+  fin=await put(id(71),4,{encuesta_v2:enc({conciliacion_revision:4,conciliacion_procesamiento:'detalle',conciliacion_ventas:'detalle'},[],[{...sale,price:null}]),costos_desglose:{procesamiento_secado:null},ingresos_ventas_total:null});
+  assert.equal(fin.costo_monetario_total,250);assert.equal(fin.ingresos_ventas_total,400);
+  assert.equal(fin.encuesta_v2.answers.conciliacion_procesamiento,'conservar');
+  fin=await put(id(71),5,{destino_venta_cereza_qq:0,encuesta_v2:enc({conciliacion_revision:5,conciliacion_procesamiento:'cero',conciliacion_ventas:'cero'},[],[])});
+  assert.equal(fin.costo_monetario_total,70);assert.equal(fin.ingresos_ventas_total,0);
+  await put(id(72),0,{parcela_id:id(23),tipo_evaluacion:'final',costo_monetario_total:220});
+  fin=await put(id(72),1,{encuesta_v2:enc({},[],[]),costos_desglose:{},costo_monetario_total:null,nota_auditoria:'Cambio ajeno a costos'});
+  assert.equal(fin.costo_monetario_total,220);
+  fin=await put(id(72),2,{encuesta_v2:enc({conciliacion_procesamiento:'detalle'},[dry],[]),costos_desglose:{insumos:15}});
+  assert.equal(fin.costo_monetario_total,220);assert.equal(fin.costos_desglose.procesamiento_secado,180);
+  fin=await put(id(72),3,{encuesta_v2:enc({conciliacion_revision:3,conciliacion_total_costos:'detalle',conciliacion_procesamiento:'detalle'},[dry],[])});
+  assert.equal(fin.costo_monetario_total,195);
+  await assume('anon');
+  await fail(()=>put(id(71),5,{encuesta_v2:enc()}),'42501');
   console.log('SQL ejecutado: RLS, conversión, validación, edición con revisiones, auditoría, bitácora y supresión pública.');
 } finally {await pg.close()}
