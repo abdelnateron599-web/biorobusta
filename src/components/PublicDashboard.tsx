@@ -32,7 +32,7 @@ export function PublicDashboard({ resumen, error }: { resumen: ResumenPublico | 
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
           <Aggregates title="Cadena de valor" subtitle="Distribución agregada por eslabón." data={resumen.cadenas} color="#2D6A4F" />
-          <Aggregates title="Avance por distrito" subtitle="Cobertura de las parcelas validadas." data={resumen.distritos} color="#D4A359" />
+          <Aggregates title="Avance por distrito" subtitle="Cobertura de las parcelas validadas." data={resumen.distritos} color="var(--brand-leaf)" />
         </div>
         <p className="public-privacy"><ShieldCheck size={16} aria-hidden="true"/> Se omiten grupos pequeños para proteger la privacidad. Una raya indica que no hay suficientes datos publicados.</p>
       </>}

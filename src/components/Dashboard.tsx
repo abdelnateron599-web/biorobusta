@@ -18,8 +18,8 @@ type Props = {
 const ESCALONES: { id: Eslabon; nombre: string; detalle: string; color: string }[] = [
   { id: '1_produccion_primaria', nombre: 'Producción primaria', detalle: 'Café cereza', color: 'var(--color-biorural-green)' },
   { id: '2_postcosecha_beneficio', nombre: 'Postcosecha y beneficio', detalle: 'Café pergamino', color: 'var(--color-forest-deep)' },
-  { id: '3_transformacion_tostado', nombre: 'Transformación', detalle: 'Trillado y tostado', color: 'var(--color-parchment-gold)' },
-  { id: '4_comercializacion_agregacion', nombre: 'Comercialización', detalle: 'Venta directa y marca', color: 'var(--color-cherry-accent)' },
+  { id: '3_transformacion_tostado', nombre: 'Transformación', detalle: 'Trillado y tostado', color: 'var(--brand-leaf)' },
+  { id: '4_comercializacion_agregacion', nombre: 'Comercialización', detalle: 'Venta directa y marca', color: 'var(--brand-leaf-deep)' },
 ]
 const ESTADOS: Record<Estado, string> = { borrador: 'Borrador', observado: 'Observado', validado: 'Validado' }
 const number = new Intl.NumberFormat('es-PA', { maximumFractionDigits: 2 })
