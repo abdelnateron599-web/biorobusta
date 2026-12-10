@@ -85,3 +85,7 @@ Aplica [sexo-productor.sql](sexo-productor.sql) después de `proteccion-totales.
 ### Plantas renovadas por antigüedad
 
 Aplica [plantas-renovadas.sql](plantas-renovadas.sql) después de `sexo-productor.sql` y antes de publicar el formulario. En **Finca → Siembra y servicios**, R mide el tiempo desde la última renovación. Los recuentos son excluyentes y se suman. Los registros anteriores no se recalculan; R queda sin dato hasta que se informe. La métrica histórica `plantas_productivas_total` no se redefine: la antigüedad de una renovación no determina por sí sola la productividad.
+
+### Análisis de suelo: opción Nunca
+
+Aplica [analisis-suelo.sql](analisis-suelo.sql) después de `plantas-renovadas.sql` y antes de publicar el formulario. «Nunca» es una respuesta explícita y no cambia los «No» ni los campos vacíos anteriores.

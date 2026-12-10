@@ -97,6 +97,9 @@ try {
   const plantMigration=await fs.readFile(new URL('./plantas-renovadas.sql',import.meta.url),'utf8');
   await pg.exec(plantMigration);
   await pg.exec(plantMigration);
+  const soilMigration=await fs.readFile(new URL('./analisis-suelo.sql',import.meta.url),'utf8');
+  await pg.exec(soilMigration);
+  await pg.exec(soilMigration);
   await assume('authenticated',id(2));
   const counts=()=>one('select plantas_0_2_anios as siembra,renovadas_0_2_anios as renovadas,plantas_0_2_anios+coalesce(renovadas_0_2_anios,0) as subtotal from public.parcelas_biorural where id=$1',[id(21)]);
   assert.deepEqual(await counts(),{siembra:200,renovadas:null,subtotal:200});
@@ -210,6 +213,18 @@ try {
   const lot={id:'lote',code:'LOT-001',route:'natural',weights:{}};
   const sale={id:'venta',lotId:'directa',stage:'entrada',outlet:'Venta',weight:{amount:2,unit:'Quintal',status:'medido',factor:1},price:200,destination:'Comprador ficticio'};
   const enc=(answers={},costs=[dry],movements=[sale])=>({answers,lots:[lot],costs,movements});
+  let suelo=await put(id(73),0,{parcela_id:id(24),tipo_evaluacion:'final'});
+  assert.equal(suelo.analisis_suelo_12m,null);
+  assert.equal(suelo.analisis_suelo_nunca,null);
+  suelo=await put(id(73),1,{analisis_suelo_12m:false,analisis_suelo_nunca:true});
+  assert.equal(suelo.analisis_suelo_nunca,true);
+  suelo=await put(id(73),2,{nota_auditoria:'Edición anterior sin el campo nuevo'});
+  assert.equal(suelo.analisis_suelo_nunca,true);
+  suelo=await put(id(73),3,{analisis_suelo_12m:true});
+  assert.equal(suelo.analisis_suelo_12m,true);
+  assert.equal(suelo.analisis_suelo_nunca,null);
+  suelo=await put(id(73),4,{analisis_suelo_12m:false});
+  assert.equal(suelo.analisis_suelo_nunca,null);
   await put(id(71),0,{parcela_id:id(22),tipo_evaluacion:'final',costos_desglose:{insumos:10,procesamiento_secado:150,empaque:40,transporte:20},ingresos_ventas_total:1000,destino_venta_cereza_qq:2});
   let fin=await put(id(71),1,{encuesta_v2:enc(),costos_desglose:{insumos:10,procesamiento_secado:180,empaque:null,transporte:20},ingresos_ventas_total:400});
   assert.equal(fin.costo_monetario_total,220);assert.equal(fin.ingresos_ventas_total,1000);
