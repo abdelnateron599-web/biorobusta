@@ -1,3 +1,4 @@
+import {ANALYSIS_FILES} from '../analysisEvidence'
 import {RANGOS_SIEMBRA} from '../siembras'
 import {useEffect,useState} from 'react'
 import {ESLABON_LABEL,SEXO_PRODUCTOR_LABEL,type Expediente,type Territorio} from '../types'
@@ -8,6 +9,7 @@ import {Modal} from './ui'
 const sectionNames:Record<ReviewScope,string>={productor:'Productor',parcela:'Finca',evaluacion:'Evaluación'}
 const fields:Record<string,string>={
  ...Object.fromEntries(RANGOS_SIEMBRA.flatMap(([s,r,label])=>[[s,label+' · Sin renovar'],[r,label+' · Renovadas (R)']])),
+ ...Object.fromEntries(Object.entries(ANALYSIS_FILES).map(([key,label])=>[key,'Adjunto: '+label])),grados_brix:'Grados Brix (°Bx)',
  analisis_suelo:'Análisis de suelo',tiene_evaluacion_residuos:'Evaluación de residuos',sexo:'Sexo',nivel_estudios:'Nivel de estudios',codigo_productor:'Código del productor',nombre_completo:'Nombre completo',telefono:'Teléfono',correo:'Correo',
  territorio_id:'Ubicación del territorio',tecnologia_v2:'Conectividad y tecnología',codigo_parcela:'Código de parcela',
  nombre_finca:'Nombre de finca',altitud_m:'Altitud',latitud:'Latitud',longitud:'Longitud',servicios_basicos:'Servicios básicos',
@@ -20,6 +22,7 @@ const labelFor=(key:string)=>key==='conciliacion_financiera'?'Cuestionario y mon
 const msg=(e:unknown)=>typeof e==='object'&&e&&'message' in e?String(e.message):'No se pudo consultar el expediente.'
 function show(f:ReviewField,value:unknown,territorios:Territorio[]){
  if(value===null||value===undefined||value==='')return 'Sin dato'
+ if(Object.hasOwn(ANALYSIS_FILES,f.key))return value==='Nuevo adjunto pendiente'?String(value):'Adjunto guardado'
  if(f.key==='foto_registro')return value==='Nueva foto pendiente'?String(value):'Foto registrada'
  if(f.key==='eslabon_actual'&&typeof value==='string'&&value in ESLABON_LABEL)return ESLABON_LABEL[value as keyof typeof ESLABON_LABEL]
  if(f.key==='sexo'&&typeof value==='string'&&Object.hasOwn(SEXO_PRODUCTOR_LABEL,value))return SEXO_PRODUCTOR_LABEL[value as keyof typeof SEXO_PRODUCTOR_LABEL]
