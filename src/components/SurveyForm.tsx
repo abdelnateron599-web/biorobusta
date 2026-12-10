@@ -2,7 +2,7 @@ import {useLayoutEffect,useRef,useState} from 'react'
 import {ArrowLeft,ArrowRight,Check,ChevronDown,LocateFixed,Save} from 'lucide-react'
 import {type Equivalencia,type Estado,type Evaluacion,type NivelEstudios,type Expediente,type Territorio,type Rol} from '../types'
 import {cerezaDisponible,cuadre,destinos,destinosSinProceso,mensajeCuadre,validar,validarSuperficies,type SurveyIssue} from '../validation'
-import {Choices,CostsEditor,Field,LotsEditor,SalesEditor,Section,type Option,type Value} from './SurveyControls'
+import {Choices,RecordCodeField,CostsEditor,Field,firstDuplicateLotCode,LotsEditor,SalesEditor,Section,type Option,type Value} from './SurveyControls'
 import {ActivityChoices,ConnectionChoices,LegalDocumentChoices,SalesChoices} from './SurveyFieldChoices'
 import {HealthSurvey} from './HealthSurvey'
 import {cherryForProcessing,displayNumber,emptyV2,factorFor,money,normalizedQQ,saveFactors,summarize,validateV2,type Answer,type SurveyV2,type Technology} from '../surveyV2'
@@ -19,7 +19,7 @@ const qs:Record<string,string>={
  mo_normal_familiar:'Normal · familiar',mo_normal_contratada:'Normal · contratada',mo_cosecha_familiar:'Cosecha · familiar',mo_cosecha_contratada:'Cosecha · contratada',jornales_familiares_sin_pago:'Jornales familiares sin pago',
  usa_epp:'¿Utiliza EPP?',capacitado_agroquimicos:'¿Capacitado para aplicar agroquímicos?',tiene_botiquin:'¿Tiene botiquín?',agua_potable_jornada:'¿Tiene agua potable durante la jornada?',accidentes_12m:'¿Hubo accidentes en los últimos 12 meses?',acceso_centro_salud:'¿Tiene acceso a centro de salud?',
 }
-export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,online=false,catalogReady=true,onRefreshTerritory,onOpenCatalogs,onSave,onClose}:{initial:Expediente;territorios:Territorio[];equivalencias:Equivalencia[];role?:Rol;initialIssue?:SurveyIssue|null;online?:boolean;catalogReady?:boolean;onRefreshTerritory?:()=>Promise<void>;onOpenCatalogs?:()=>void;onSave:(x:Expediente,held?:SurveyIssue)=>Promise<void>;onClose:()=>void}){
+export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,online=false,catalogReady=true,onRefreshTerritory,onOpenCatalogs,codeTaken,onSave,onClose}:{initial:Expediente;territorios:Territorio[];equivalencias:Equivalencia[];role?:Rol;initialIssue?:SurveyIssue|null;online?:boolean;catalogReady?:boolean;onRefreshTerritory?:()=>Promise<void>;onOpenCatalogs?:()=>void;codeTaken?:(scope:'productor'|'parcela',id:string,code:string)=>boolean;onSave:(x:Expediente,held?:SurveyIssue)=>Promise<void>;onClose:()=>void}){
  const [x,set]=useState<Expediente>(structuredClone(initial)),[step,go]=useState(initialIssue?.paso??0),[error,setError]=useState(''),[issue,setIssue]=useState<SurveyIssue|null>(initialIssue??null),[gps,setGps]=useState(''),[saving,setSaving]=useState(false),[changed,setChanged]=useState(false),[refreshing,setRefreshing]=useState(false)
  const [stepsOpen,setStepsOpen]=useState(false)
  const title=useRef<HTMLHeadingElement>(null),shell=useRef<HTMLElement>(null)
@@ -59,7 +59,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
  const hasDepulped=!v.lots.length||v.lots.some(l=>l.route==='despulpado')
  const farmInputs=Array.isArray(v.answers.otros_insumos_finca)?v.answers.otros_insumos_finca:[]
  const [photoMessage,setPhotoMessage]=useState('')
- const vPatch=(patch:Partial<SurveyV2>)=>{if(patch.lots){setPreserveLegacyProcessing(false);if(issue?.field==='lotes'||issue?.field==='destinos')setIssue(null)}setChanged(true);set(old=>({...old,evaluacion:{...old.evaluacion,encuesta_v2:{...(old.evaluacion.encuesta_v2??emptyV2()),...patch}}}))}
+ const vPatch=(patch:Partial<SurveyV2>)=>{if(patch.lots){setPreserveLegacyProcessing(false);if(issue?.field==='lotes'||issue?.field==='destinos'||issue?.field?.startsWith('codigo_lote_'))setIssue(null)}setChanged(true);set(old=>({...old,evaluacion:{...old.evaluacion,encuesta_v2:{...(old.evaluacion.encuesta_v2??emptyV2()),...patch}}}))}
  const answer=(key:string,value:Answer)=>vPatch({answers:{...v.answers,[key]:value}})
  const extra=(key:string,label:string,kind?:Parameters<typeof Field>[0]['kind'],opts?:Option[],max?:number)=><Field key={key} {...checks(key)} label={label} kind={kind} opts={opts} max={max} val={v.answers[key]??null} onChange={q=>answer(key,q)}/>
  const tech=(key:keyof Technology, q:Answer)=>master('productor','tecnologia_v2',{...technology,[key]:q})
@@ -89,7 +89,21 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
  }
  function firstIssue(state:Estado,onlyStep?:number):SurveyIssue|null{
   const {prepared,candidate}=prepare(state)
-  const main=validar(candidate,equivalencias,onlyStep)
+  let main=validar(candidate,equivalencias,onlyStep)
+  for(const [pos,scope,key,code,before] of [
+   [0,'productor','codigo_productor',candidate.productor.codigo_productor,initial.productor.codigo_productor],
+   [1,'parcela','codigo_parcela',candidate.parcela.codigo_parcela,initial.parcela.codigo_parcela]
+  ] as const){
+   if(code&&(onlyStep===undefined||onlyStep===pos)&&(!main||main.paso>pos)&&
+    (!initial[scope].updated_at||code!==before)&&codeTaken?.(scope,candidate[scope].id,code))
+    main={paso:pos,field:key,error:'El código '+code+' ya se usa en otro expediente. Escribe otro número.'}
+  }
+  if((onlyStep===undefined||onlyStep===4)&&(!main||main.paso>4||main.paso===4&&['destinos','destino_procesamiento_qq'].includes(main.field??''))){
+   const empty=state==='validado'?prepared.lots.findIndex(l=>!l.code.trim()||l.code.trim().toUpperCase()==='LOT-'):-1
+   if(empty>=0)return {paso:4,field:'codigo_lote_'+empty,error:'Indica el número del lote '+(empty+1)+'.'}
+   const codeIssue=firstDuplicateLotCode(prepared.lots)
+   if(codeIssue)return {paso:4,...codeIssue}
+  }
   if(main?.field==='territorio')return territoryIssue
   if(state==='validado'&&(onlyStep===undefined||onlyStep===0)&&!current&&(!main||main.paso>0))return territoryIssue
   const lot=validateV2(prepared,state==='validado',candidate.evaluacion.destino_procesamiento_qq,candidate.evaluacion.destino_venta_cereza_qq,equivalencias)
@@ -110,7 +124,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   finally{setSaving(false)}
  }
  const section=[
-  <><Section title="Identificación">{m('productor','codigo_productor','Código del productor')}{m('productor','nombre_completo','Nombre completo')}{m('productor','telefono','Teléfono')}{m('productor','correo','Correo electrónico')}{m('productor','edad',undefined,'number',true)}<Field label="Nivel más alto de estudios alcanzado" kind="select" opts={estudios} val={p.nivel_estudios??null} onChange={q=>master('productor','nivel_estudios',q)}/>{m('productor','anios_cultivando_robusta',undefined,'number',true)}{m('productor','pertenece_organizacion','¿Pertenece a una organización?','bool')}{p.pertenece_organizacion&&m('productor','organizacion_nombre','Nombre de la organización')}{m('productor','dependientes_economicos',undefined,'number',true)}{ev('fecha_levantamiento','Fecha de levantamiento','date')}</Section>
+  <><Section title="Identificación"><RecordCodeField prefix="PRO" label="Código del productor" value={p.codigo_productor} {...checks('codigo_productor')} onChange={q=>master('productor','codigo_productor',q)}/>{m('productor','nombre_completo','Nombre completo')}{m('productor','telefono','Teléfono')}{m('productor','correo','Correo electrónico')}{m('productor','edad',undefined,'number',true)}<Field label="Nivel más alto de estudios alcanzado" kind="select" opts={estudios} val={p.nivel_estudios??null} onChange={q=>master('productor','nivel_estudios',q)}/>{m('productor','anios_cultivando_robusta',undefined,'number',true)}{m('productor','pertenece_organizacion','¿Pertenece a una organización?','bool')}{p.pertenece_organizacion&&m('productor','organizacion_nombre','Nombre de la organización')}{m('productor','dependientes_economicos',undefined,'number',true)}{ev('fecha_levantamiento','Fecha de levantamiento','date')}</Section>
    <Section title="Territorio"><div className="sm:col-span-2" data-survey-field="territorio" tabIndex={-1}>
     {districtOptions.length===0?<div className="rounded-xl bg-amber-50 p-3 text-amber-950">
       <strong>{catalogReady?'Catálogo territorial sin opciones':'Catálogo territorial aún no disponible'}</strong>
@@ -130,7 +144,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
    <Field label="¿Sabe unirse a reuniones virtuales?" kind="select" opts={skills} val={technology.reuniones??null} onChange={q=>master('productor','tecnologia_v2',{...technology,reuniones:q,...(q==='No'||q===null?{plataformas:[]}:{})})}/>
    {(technology.reuniones==='Sí'||technology.reuniones==='Con ayuda')&&<Choices label="Plataformas que utiliza" options={['Zoom','Google Meet','Microsoft Teams','WhatsApp','Otra']} val={Array.isArray(technology.plataformas)?technology.plataformas:[]} onChange={q=>tech('plataformas',q)}/>}
    {([['encuestas','¿Sabe llenar encuestas digitales?'],['qr','¿Sabe escanear códigos QR?'],['mensajes','WhatsApp: enviar mensajes'],['llamadas','WhatsApp: hacer llamadas de voz'],['videollamadas','WhatsApp: hacer videollamadas']] as const).map(([key,label])=><Field key={key} label={label} val={technology[key]??null} kind="select" opts={skills} onChange={q=>tech(key,q)}/>)}</Section></>,
-  <><Section title="Finca y hectárea testigo">{m('parcela','codigo_parcela','Código de parcela')}{m('parcela','nombre_finca','Nombre de finca')}{m('parcela','superficie_total_finca_ha',undefined,'number')}{m('parcela','superficie_total_cafe_ha',undefined,'number')}<p className="sm:col-span-2 rounded-xl bg-emerald-50 p-3">Área intervenida: <strong>1.00 ha</strong>, separada de la superficie total.</p>{fieldMapped('latitud',-90,90)}{fieldMapped('longitud',-180,180)}<Field {...checks('altitud_m')} label="Altitud (metros sobre el nivel del mar)" kind="number" val={h.altitud_m??null} min={-500} max={9000} onChange={q=>master('parcela','altitud_m',q)}/><div className="sm:col-span-2"><button className="secondary" type="button" onClick={captureGPS}><LocateFixed size={16}/> Capturar ubicación actual</button> <span aria-live="polite">{gps}</span></div></Section>
+  <><Section title="Finca y hectárea testigo"><RecordCodeField prefix="PAR" label="Código de parcela" value={h.codigo_parcela} {...checks('codigo_parcela')} onChange={q=>master('parcela','codigo_parcela',q)}/>{m('parcela','nombre_finca','Nombre de finca')}{m('parcela','superficie_total_finca_ha',undefined,'number')}{m('parcela','superficie_total_cafe_ha',undefined,'number')}<p className="sm:col-span-2 rounded-xl bg-emerald-50 p-3">Área intervenida: <strong>1.00 ha</strong>, separada de la superficie total.</p>{fieldMapped('latitud',-90,90)}{fieldMapped('longitud',-180,180)}<Field {...checks('altitud_m')} label="Altitud (metros sobre el nivel del mar)" kind="number" val={h.altitud_m??null} min={-500} max={9000} onChange={q=>master('parcela','altitud_m',q)}/><div className="sm:col-span-2"><button className="secondary" type="button" onClick={captureGPS}><LocateFixed size={16}/> Capturar ubicación actual</button> <span aria-live="polite">{gps}</span></div></Section>
    <Section title="Siembra y servicios">{m('parcela','distancia_hileras_m',undefined,'number')}{m('parcela','distancia_plantas_m',undefined,'number')}{([['plantas_0_2_anios','Plantas de 0 a 2 años'],['plantas_3_5_anios','Plantas de 3 a 5 años'],['plantas_6_10_anios','Plantas de 6 a 10 años'],['plantas_11_15_anios','Plantas de 11 a 15 años'],['plantas_mas_15_anios','Plantas de más de 15 años']] as const).map(([k,l])=><Field key={k} {...checks(k)} label={l} val={h[k]} kind="number" integer onChange={v=>master('parcela',k,v??0)}/>)}<p className="sm:col-span-2 rounded-xl bg-emerald-50 p-3">Densidad teórica: <strong>{density?fmt(density)+' plantas/ha':'sin distancias'}</strong>. Declaradas: <strong>{fmt(plants)}</strong>. Mayores de dos años: <strong>{fmt(plants-h.plantas_0_2_anios)}</strong>.</p>{[['agua_potable','Agua potable'],['energia_electrica','Energía eléctrica'],['camino_transitable','Camino transitable']].map(([k,l])=>k&&l&&<Field key={k} label={l} val={h.servicios_basicos[k]??null} kind="bool" onChange={v=>master('parcela','servicios_basicos',{...h.servicios_basicos,[k]:v})}/>)}</Section></>,
   <Section title="Insumos y costos">
    {ev('tipo_abono','Tipo de abono','select',[['ninguno','Ninguno'],['organico','Orgánico'],['quimico','Químico'],['ambos','Ambos']])}
@@ -170,7 +184,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
     {!v.lots.length&&(priorProcessing??0)>0&&<button type="button" className="secondary mt-2" onClick={()=>{setPreserveLegacyProcessing(false);setChanged(true);setIssue(null)}}>Confirmar que no se procesó cereza</button>}
    </div>
   </Section></div>
-  <div data-survey-field="lotes" tabIndex={-1}><LotsEditor v={v} eq={equivalencias} patch={vPatch} budget={processingBudget}/></div>
+  <div data-survey-field="lotes" tabIndex={-1}><LotsEditor v={v} eq={equivalencias} patch={vPatch} budget={processingBudget} issue={issue}/></div>
   <div className="rounded-xl bg-emerald-50 p-3">
    <span id="cereza-proceso-label" className="font-semibold">Cereza enviada a procesamiento</span>
    <output aria-labelledby="cereza-proceso-label" className="mt-1 block text-xl font-bold">{processing===null?'Pendiente de calcular':fmt(processing)+' qq'}</output>

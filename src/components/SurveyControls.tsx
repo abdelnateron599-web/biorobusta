@@ -1,4 +1,4 @@
-import {useId,type ReactNode} from 'react'
+import {useId,useState,type ReactNode} from 'react'
 import type {Equivalencia} from '../types'
 import {STATE_LABEL,STAGE_LABEL,applicableStages,availableCherryForLot,blankWeight,displayNumber,lastProcessedStage,money,normalizedQQ,operationTotal,operations,outlets,routeLabel,routes,saleTotal,stageState,stageTotal,stages,sumKnown,type Cost,type Lot,type Movement,type Operation,type Outlet,type Stage,type StageState,type SurveyV2,type Weight} from '../surveyV2'
 
@@ -17,6 +17,51 @@ export function Field({label,val,onChange,kind='text',opts=[],min=0,max,integer=
  {error&&<small id={id+'-error'} className="mt-1 block font-semibold text-red-800">{error}</small>}
  {hint||kind==='list'?<small className="mt-1 block font-normal text-slate-600" id={id+'-hint'}>{hint??'Escribe los elementos separados por coma.'}</small>:null}</label>
 }
+export type RecordPrefix='PRO'|'PAR'|'LOT'
+const numberPattern=/^[0-9]{1,6}$/
+export function readRecordNumber(prefix:RecordPrefix,input:string):string|null{
+ const text=input.trim().toUpperCase(),number=text.startsWith(prefix+'-')?text.slice(prefix.length+1):text
+ return number===''&&text===''?'':numberPattern.test(number)?number:null
+}
+export function formatRecordCode(prefix:RecordPrefix,number:string):string{
+ return numberPattern.test(number)&&Number(number)>0?prefix+'-'+String(Number(number)).padStart(3,'0'):''
+}
+export function canonicalRecordCode(prefix:RecordPrefix,code:string):string{
+ const n=readRecordNumber(prefix,code)
+ return n===null?'':formatRecordCode(prefix,n)
+}
+export function firstDuplicateLotCode(lots:Lot[]):{field:string;error:string}|null{
+ const seen=new Set<string>()
+ for(const [i,lot] of lots.entries()){
+  const code=canonicalRecordCode('LOT',lot.code)||lot.code.trim().toUpperCase()
+  if(!code)continue
+  if(seen.has(code))return {field:'codigo_lote_'+i,error:'El código '+code+' ya se usa en otro lote de esta evaluación.'}
+  seen.add(code)
+ }
+ return null
+}
+export function RecordCodeField({prefix,label,value,field,error,onChange}:{prefix:RecordPrefix;label:string;value:string;field?:string;error?:string;onChange:(code:string)=>void}){
+ const id=useId(),[raw,setRaw]=useState<string|null>(null),[editing,setEditing]=useState(false),[invalid,setInvalid]=useState('')
+ const code=canonicalRecordCode(prefix,value),legacy=!!value&&code!==value, inputId=id+'-number'
+ if(legacy&&!editing)return <div className="min-w-0">
+  <Field label={label} val={value} disabled onChange={()=>{}} hint="Se conserva el código anterior."/>
+  <button type="button" data-survey-field={field} className="text-action" onClick={()=>{setRaw(null);setEditing(true)}}>Actualizar al formato {prefix}-</button>
+  {error&&<p className="text-sm font-semibold text-red-800">{error}</p>}
+ </div>
+ const number=raw??(legacy?'':code.slice(prefix.length+1)),hint=invalid||error
+ return <label htmlFor={inputId} className="block min-w-0 font-medium"><span id={id+'-name'}>{label}</span>
+  <span className="relative block"><span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 flex items-center font-bold text-emerald-900">{prefix}-</span>
+  <input id={inputId} className="input" style={{paddingInlineStart:'3.75rem'}} type="text" inputMode="numeric" autoComplete="off" value={number} data-survey-field={field} aria-labelledby={id+'-name'} autoFocus={legacy&&editing} aria-invalid={hint?true:undefined} aria-describedby={id+'-hint'} onBlur={()=>setRaw(null)}
+   onChange={ev=>{
+    const n=readRecordNumber(prefix,ev.target.value)
+    if(n===null){setInvalid('Escribe entre 1 y 6 dígitos, sin letras ni símbolos. El código no cambió.');return}
+    setRaw(n);setInvalid(n&&Number(n)===0?'El número debe ser mayor que cero.':'')
+    const formatted=formatRecordCode(prefix,n)
+    if(formatted||!legacy)onChange(formatted)
+   }}/></span>
+  <small id={id+'-hint'} className={hint?'mt-1 block font-semibold text-red-800':'mt-1 block font-normal text-slate-600'}>{hint||(code&&!legacy?'Código: '+code:'Escribe el número después del prefijo.')}</small>
+ </label>
+}
 export function Section({title,children}:{title:string;children:ReactNode}){return <fieldset className="glass-surface survey-step my-4 min-w-0 p-3 sm:p-4"><legend className="px-2 text-base font-bold">{title}</legend><div className="grid min-w-0 gap-4 sm:grid-cols-2">{children}</div></fieldset>}
 export function Choices({label,val,options,onChange}:{label:string;val:string[];options:string[];onChange:(v:string[])=>void}){
  const choices=[...new Set([...options,...val])];return <fieldset className="min-w-0 sm:col-span-2"><legend className="font-semibold">{label}</legend><div className="mt-1 grid gap-1 sm:grid-cols-2">{choices.map(o=><label key={o} className="flex min-h-11 items-center gap-2 rounded-lg border border-emerald-900/10 bg-white/70 px-3 py-2"><input className="size-4 shrink-0 accent-emerald-800" type="checkbox" checked={val.includes(o)} onChange={e=>onChange(e.target.checked?[...val,o]:val.filter(v=>v!==o))}/>{o}</label>)}</div></fieldset>
@@ -34,12 +79,12 @@ export function WeightFields({value,state,eq,onChange,withStatus=true,amountLabe
  {value.amount!==null&&<p className="sm:col-span-2 text-sm" aria-live="polite">{qty===null?'Sin equivalencia aprobada para este estado. Se conserva el peso original.':displayNumber(qty)+' qq'}</p>}</>}
  </div>
 }
-export function LotsEditor({v,eq,patch,budget}:{v:SurveyV2;eq:Equivalencia[];patch:(v:Partial<SurveyV2>)=>void;budget:number|null}){
+export function LotsEditor({v,eq,patch,budget,issue}:{v:SurveyV2;eq:Equivalencia[];patch:(v:Partial<SurveyV2>)=>void;budget:number|null;issue?:{field?:string;error:string}|null}){
  const update=(id:string,changes:Partial<Lot>)=>patch({lots:v.lots.map(l=>l.id===id?{...l,...changes}:l)})
  return <><Section title="2. Registra los pesos por lote: natural y despulpado">
  <p className="sm:col-span-2">El peso de entrada es la cereza fresca antes de procesar. Cada salida registra el peso real después de esa etapa y puede ser menor. La cosecha solo se cuadra con las entradas de cereza, no con las salidas.</p>
  {v.lots.map((l,i)=>{const available=availableCherryForLot(v,l.id,budget,eq);return <div key={l.id} className={boxes}><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Lote {i+1}{l.code?' · '+l.code:''}</h3><Remove label="Quitar lote" onClick={()=>patch({lots:v.lots.filter(t=>t.id!==l.id),movements:v.movements.filter(t=>t.lotId!==l.id),costs:v.costs.filter(t=>t.lotId!==l.id)})}/></div>
- <div className="grid gap-3 sm:grid-cols-2"><Field label="Código de lote o tanda" val={l.code} onChange={code=>update(l.id,{code:String(code??'')})}/><Field label="Ruta de procesamiento" kind="select" val={l.route} opts={routes.map(x=>[x,routeLabel[x]])} onChange={route=>{
+ <div className="grid gap-3 sm:grid-cols-2"><RecordCodeField label="Código de lote o tanda" prefix="LOT" value={l.code} field={'codigo_lote_'+i} error={issue?.field==='codigo_lote_'+i?issue?.error:undefined} onChange={code=>update(l.id,{code})}/><Field label="Ruta de procesamiento" kind="select" val={l.route} opts={routes.map(x=>[x,routeLabel[x]])} onChange={route=>{
   if(route!=='natural'&&route!=='despulpado'||route===l.route)return
   if((Object.keys(l.weights).length||v.movements.some(m=>m.lotId===l.id)||v.costs.some(c=>c.lotId===l.id))&&!window.confirm('¿Cambiar de ruta y reiniciar los pesos, salidas y costos de este lote?'))return
   patch({lots:v.lots.map(x=>x.id===l.id?{...x,route,weights:{}}:x),movements:v.movements.filter(m=>m.lotId!==l.id),costs:v.costs.filter(c=>c.lotId!==l.id)})

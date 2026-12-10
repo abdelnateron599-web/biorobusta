@@ -1,8 +1,9 @@
+import {RecordCodeField,canonicalRecordCode,firstDuplicateLotCode,readRecordNumber} from './components/SurveyControls'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {describe,expect,it} from 'vitest'
 import {ActivityChoices,ConnectionChoices,LegalDocumentChoices,SalesChoices,activityChoiceState,connectionState,reorderChoice,salesChoiceState,saveActivities,saveChannels,saveLegalDocuments,saveMarkets,toggleChoice} from './components/SurveyFieldChoices'
 import {ESLABONES} from './types'
-import {nuevo} from './validation'
+import {nuevo,validar} from './validation'
 
 describe('preguntas estructuradas de la validación de campo',()=>{
  it('ofrece cinco rangos de duración más Otra y recupera el horario libre de una encuesta anterior',()=>{
@@ -49,5 +50,39 @@ describe('preguntas estructuradas de la validación de campo',()=>{
   expect(e.encuesta_v2?.answers.documentos_legales_otro).toBe('Constancia de asociación')
   Object.assign(e,saveLegalDocuments(e,['tenencia_finca'],null))
   expect(e.encuesta_v2?.answers.documentos_legales_otro).toBeNull()
+ })
+})
+
+
+describe('nomenclatura fija con números ingresados en campo',()=>{
+ it('conserva el prefijo por tipo y solo completa el código al ingresar un número',()=>{
+  for(const prefix of ['PRO','PAR','LOT'] as const){
+   expect(canonicalRecordCode(prefix,'')).toBe('')
+   expect(canonicalRecordCode(prefix,'6')).toBe(prefix+'-006')
+   expect(canonicalRecordCode(prefix,'1234')).toBe(prefix+'-1234')
+   const html=renderToStaticMarkup(<RecordCodeField prefix={prefix} label="Código" value="" onChange={()=>{}}/>)
+   expect(html).toContain(prefix+'-')
+   expect(html).toContain('inputMode="numeric"')
+   expect(html).toContain('value=""')
+   expect(html).not.toContain('006')
+  }
+  expect(canonicalRecordCode('PRO',' pro-0006 ')).toBe('PRO-006')
+  for(const bad of ['PAR-006','BIO-001','6x','6.7','1234567','0',''])expect(canonicalRecordCode('PRO',bad)).toBe('')
+  expect(readRecordNumber('PRO','PRO-006')).toBe('006')
+  expect(canonicalRecordCode('PRO','PRO-')).toBe('')
+  const x=nuevo()
+  x.productor.codigo_productor='PRO-'
+  x.parcela.codigo_parcela='PAR-'
+  expect(validar(x,[],0)?.field).toBe('codigo_productor')
+  expect(validar(x,[],1)?.field).toBe('codigo_parcela')
+ })
+ it('conserva el valor anterior y distingue números repetidos dentro de un corte',()=>{
+  const view=(value:string)=>renderToStaticMarkup(<RecordCodeField prefix="PRO" label="Código" value={value} onChange={()=>{}}/>)
+  expect(view('PRO-006')).toContain('value="006"')
+  expect(view('BIO-014')).toContain('value="BIO-014"')
+  expect(view('BIO-014')).toContain('Se conserva el código anterior.')
+  const lots=['LOTE-XYZ','LOT-006','LOT-6'].map((code,i)=>({code,id:String(i),route:'natural' as const,weights:{}}))
+  expect(firstDuplicateLotCode(lots)?.field).toBe('codigo_lote_2')
+  expect(firstDuplicateLotCode(lots.slice(0,2))).toBeNull()
  })
 })
