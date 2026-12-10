@@ -188,8 +188,8 @@ export function RecordsView({data,pending,onOpenRecord,onOpenPending,onNew,onlin
    </div>
    {!localOnly&&<div className="record-chain-controls">
     <p className="text-sm text-slate-700"><strong className="block">Eslabón actual</strong> Producción → Postcosecha → Transformación → Comercialización</p>
-    <label className="text-sm font-semibold">Ordenar por
-     <select className="input" value={sort} onChange={e=>{setSort(e.target.value as StageSort);setLimit(pageSize)}}>
+    <label className="text-sm font-semibold"><span id={filterId+'-order'}>Ordenar por</span>
+     <select className="input" aria-labelledby={filterId+'-order'} value={sort} onChange={e=>{setSort(e.target.value as StageSort);setLimit(pageSize)}}>
       <option value="avanzado">De comercialización a producción</option>
       <option value="inicio">De producción a comercialización</option>
       <option value="nombre">Nombre del productor</option>
