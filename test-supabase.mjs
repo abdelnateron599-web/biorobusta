@@ -29,6 +29,9 @@ try {
   const fieldMigration=await fs.readFile(new URL('./validacion-campo.sql',import.meta.url),'utf8');
   await pg.exec(fieldMigration);
   await pg.exec(fieldMigration);
+  const profileMigration=await fs.readFile(new URL('./perfil-productor.sql',import.meta.url),'utf8');
+  await pg.exec(profileMigration);
+  await pg.exec(profileMigration);
   const fieldSurvey = {
     answers:{otros_insumos_finca:['Semillas o plantones'],otros_insumos_detalle:null,
       canales_venta:['directo','asociacion'],canal_venta_otro:null,mercados_venta:['local','nacional'],
@@ -126,11 +129,17 @@ try {
   await pg.query('update public.parcelas_biorural set altitud_m=$1 where id=$2',[315,id(21)]);
   const photo=id(2)+'/'+id(31)+'/'+id(82)+'.jpg';
   await pg.query("insert into storage.objects(bucket_id,name) values('biorural-registros',$1)",[photo]);
-  const questionnaire={answers:{clima_ultimo_anio:'Caso ficticio'},lots:[],movements:[],costs:[]};
+  for(const level of ['sin_estudios','primaria','premedia','secundaria','universitario','maestria','doctorado',null]){
+    await pg.query('update public.productores set nivel_estudios=$1 where id=$2',[level,id(11)]);
+    assert.equal((await one('select nivel_estudios from public.productores where id=$1',[id(11)])).nivel_estudios,level);
+  }
+  await fail(()=>pg.query("update public.productores set nivel_estudios='libre' where id=$1",[id(11)]),'23514');
+  const questionnaire={answers:{clima_ultimo_anio:'Caso ficticio',carne_blanco:false,carne_verde:true},lots:[],movements:[],costs:[]};
   const revised=await put(id(31),2,{encuesta_v2:questionnaire,foto_registro:photo});
   assert.deepEqual(revised.encuesta_v2,questionnaire);assert.equal(revised.foto_registro,photo);
   assert.equal((await put(id(31),2,{encuesta_v2:questionnaire,foto_registro:photo})).revision,3);
   await fail(()=>put(id(31),3,{encuesta_v2:{...questionnaire,answers:{...questionnaire.answers,diagnosticos:['No permitido']}}}),'23514');
+  await fail(()=>put(id(31),3,{encuesta_v2:{...questionnaire,answers:{...questionnaire.answers,carne_blanco:'Sí'}}}),'23514');
   await fail(()=>put(id(31),3,{foto_registro:id(1)+'/'+id(31)+'/'+id(82)+'.jpg'}),'23514');
   await assume('authenticated',id(1));
   await fail(()=>one("select public.guardar_salud_encuesta($1,'Hace un año',ARRAY['Diabetes'],true)",[id(31)]),'42501');
@@ -138,12 +147,22 @@ try {
   await assume('authenticated',id(1));
   assert.equal((await one('select public.encuesta_salud_habilitada() as habilitada')).habilitada,true);
   await one("select public.guardar_salud_encuesta($1,'Hace un año',ARRAY['Diabetes'],true)",[id(31)]);
+  await one("select public.guardar_salud_encuesta($1,'Hace menos de un año',ARRAY['Diabetes','Hipertensión','Cáncer','Otros'],true)",[id(31)]);
+  await fail(()=>one("select public.guardar_salud_encuesta($1,'Hace menos de un año',ARRAY['Otros','Ninguna'],true)",[id(31)]),'23514');
+  await fail(()=>one("select public.guardar_salud_encuesta($1,'Hace más de un año',ARRAY['Otros','Otros'],true)",[id(31)]),'23514');
+  await pg.exec('reset role');
+  const reserved=await one('select ultima_atencion,diagnosticos from biorural_privado.salud_v2 where evaluacion_id=$1',[id(31)]);
+  assert.equal(reserved.ultima_atencion,'Hace menos de un año');
+  assert.deepEqual(reserved.diagnosticos,['Diabetes','Hipertensión','Cáncer','Otros']);
+  await assume('authenticated',id(1));
   assert.equal(JSON.stringify(await one('select to_jsonb(e) as e from public.evaluaciones_parcela e where e.id=$1',[id(31)])).includes('Diabetes'),false);
   await one('select public.guardar_salud_encuesta($1,null,ARRAY[]::text[],false)',[id(31)]);
   await pg.exec('reset role');
   assert.equal((await one('select count(*)::int total from biorural_privado.salud_v2')).total,0);
   await assume('anon');
   await fail(()=>one('select * from storage.objects'),'42501');
+  const publicText=JSON.stringify((await one('select public.resumen_publico() p')).p);
+  for(const key of ['nivel_estudios','carne_blanco','carne_verde','Diabetes','diagnosticos','ultima_atencion'])assert.equal(publicText.includes(key),false);
   await fail(()=>one('select public.encuesta_salud_habilitada()'),'42501');
   console.log('SQL ejecutado: RLS, conversión, validación, edición con revisiones, auditoría, bitácora y supresión pública.');
 } finally {await pg.close()}
