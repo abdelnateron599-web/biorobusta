@@ -278,7 +278,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   </Section></>,
   <><Section title="Seguimiento y beneficios de BioRural">
    <ActivityChoices evaluation={e} error={checks('eslabon_actual').error} onChange={evalPatch}/>
-   {ev('traba_subir_eslabon','Principal traba para avanzar de eslabón','select',['Financiamiento','Infraestructura','Transporte','Capacitación','Formalización','Acceso a compradores','Ninguna','Otra'])}
+   {ev('traba_subir_eslabon','Principal limitante para avanzar de eslabón','select',['Financiamiento','Infraestructura','Transporte','Capacitación','Formalización','Acceso a compradores','Ninguna','Otra'])}
    {ev('asistencia_tecnica_12m','¿Recibió asistencia en los últimos 12 meses?','bool')}{e.asistencia_tecnica_12m&&ev('instituciones_asistencia','Instituciones que dieron apoyo','list')}
    {ev('capacitaciones_requeridas','Capacitaciones que necesita','list')}
    <Choices label="Beneficios recibidos del proyecto" val={Array.isArray(v.answers.beneficios)?v.answers.beneficios:[]} options={['Vivero/cultivo','Beneficiado/secado','Capacitación','Otro']} onChange={q=>vPatch({answers:{...v.answers,beneficios:q,...(!q.includes('Otro')?{beneficios_otro:null}:{})}})}/>
