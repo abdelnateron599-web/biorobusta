@@ -269,7 +269,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
    {ev('valor_autoconsumo_calculado','Valor estimado del autoconsumo (B/.; separado de las ventas)','number')}
    {ev('lleva_registros','¿Lleva registros de ingresos y gastos?','bool')}{ev('acceso_credito','¿Tiene acceso a crédito?','bool')}
   </Section><div data-survey-field="ventas" tabIndex={-1}><SalesEditor v={v} eq={equivalencias} patch={vPatch}/></div>{(financial.items.ventas.prior!==null||financial.items.ventas.rows>0||v.answers.conciliacion_ventas!=null)&&<Section title="Conciliación de ventas">{reconciliation(['ventas'])}</Section>}<Section title="Marca y registros">
-   {ev('nombre_marca','Marca del café')}{ev('registro_mida','¿Está inscrito como productor en el SIGAP del MIDA?','select',registry.slice(0,3))}
+   {ev('nombre_marca','Nombre del café')}{ev('registro_mida','¿Está inscrito como productor en el SIGAP del MIDA?','select',registry.slice(0,3))}
    {extra('registro_agroindustrias','¿Cuenta con registro ante Agroindustrias del MIDA?','select',registry)}
    {extra('registro_marca','¿Cuenta con registro de marca?','select',registry)}<LegalDocumentChoices evaluation={e} onChange={evalPatch}/>
   </Section><Section title="Carnés para la actividad">
