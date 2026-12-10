@@ -99,7 +99,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
     main={paso:pos,field:key,error:'El código '+code+' ya se usa en otro expediente. Escribe otro número.'}
   }
   if((onlyStep===undefined||onlyStep===4)&&(!main||main.paso>4||main.paso===4&&['destinos','destino_procesamiento_qq'].includes(main.field??''))){
-   const empty=state==='validado'?prepared.lots.findIndex(l=>!l.code.trim()):-1
+   const empty=state==='validado'?prepared.lots.findIndex(l=>!l.code.trim()||l.code.trim().toUpperCase()==='LOT-'):-1
    if(empty>=0)return {paso:4,field:'codigo_lote_'+empty,error:'Indica el número del lote '+(empty+1)+'.'}
    const codeIssue=firstDuplicateLotCode(prepared.lots)
    if(codeIssue)return {paso:4,...codeIssue}

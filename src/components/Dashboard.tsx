@@ -307,7 +307,7 @@ export function Dashboard({ datos, onEdit, onPromote, onNew }: Props) {
   const filtersActive=Boolean(query||district||community||stage||status)
   const visibleCount=(n:number)=>n===1?'1 productor':number.format(n)+' productores'
   return <div className="dashboard-layout">
-    <OriginHero kicker="PROYECTO BIOROBUSTA · ACARO OBC" title="Tablero ejecutivo" description="Ve la línea base, el avance de cada productor y los resultados de las hectáreas testigo." stamp="SEGUIMIENTO DE CAMPO" action={<button className="button" type="button" onClick={onNew}><Plus size={18} aria-hidden="true"/> Nuevo productor</button>}/>
+    <OriginHero kicker="PROYECTO BIOROBUSTA · ACARO OBC" title="Matriz de seguimiento" description="Línea base y avance del proyecto BioRobusta." stamp="SEGUIMIENTO DE CAMPO" action={<button className="button" type="button" onClick={onNew}><Plus size={18} aria-hidden="true"/> Nuevo productor</button>}/>
     <div className="panel dashboard-controls">
       <div className="dashboard-controls__bar"><div className="period-picker" role="group" aria-label="Periodo del tablero">
         {([['inicial', 'Evaluación inicial'], ['final', 'Evaluación final'], ['comparativo', 'Comparativo']] as const).map(([id, label]) =>
