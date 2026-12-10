@@ -1,8 +1,8 @@
 import {renderToStaticMarkup} from 'react-dom/server'
 import {describe,expect,it} from 'vitest'
-import {RecordsView,buildRecordsView,filterOfficialRecords} from './components/RecordsView'
+import {ChainPosition,RecordsView,buildRecordsView,filterOfficialRecords,orderByChain} from './components/RecordsView'
 import type {Task} from './syncService'
-import {VACIO,type DatosProyecto,type Estado,type Expediente,type TipoEvaluacion} from './types'
+import {ESLABONES,VACIO,type DatosProyecto,type Estado,type Expediente,type TipoEvaluacion} from './types'
 import {nuevo} from './validation'
 
 function expediente(i:number){
@@ -67,5 +67,30 @@ describe('registro privado y pendientes de campo',()=>{
   const {x,data}=fixtures(10)
   const html=renderToStaticMarkup(<RecordsView data={data} pending={[task(x[6]!,'p7')]} online={false} onOpenRecord={()=>{}} onOpenPending={()=>{}} onNew={()=>{}}/>)
   for(const text of ['Ambos cortes validados','5 con final validada','Solo en este dispositivo','Sin conexión','1 cambio local','Nuevo productor','Abrir ficha de Café ficticio 007','Sin levantar'])expect(html).toContain(text)
+ })
+})
+
+describe('barra de eslabón actual en Registros',()=>{
+ it('marca solo el tramo actual y no convierte eslabones en un porcentaje',()=>{
+  const html=renderToStaticMarkup(<ChainPosition stage={ESLABONES[2]}/>)
+  expect(html).toContain('aria-label="Eslabón actual: Transformación')
+  expect(html.match(/data-current="true"/g)).toHaveLength(1)
+  expect(html).not.toContain('progressbar')
+  const unknown=renderToStaticMarkup(<ChainPosition stage={null}/>)
+  expect(unknown).toContain('Sin eslabón registrado')
+  expect(unknown).not.toContain('data-current')
+ })
+ it('respeta bitácora, descarta borradores y ordena sin clasificados al final',()=>{
+  const {x,data}=fixtures(4)
+  data.parcelas[0]!.eslabon_actual=ESLABONES[1]
+  data.parcelas[1]!.eslabon_actual=ESLABONES[0]
+  data.bitacora.push({id:'anterior',parcela_id:x[0]!.parcela.id,eslabon_anterior:null,eslabon_nuevo:ESLABONES[1],evidencia_url:'privada',observacion:'Prueba',registrado_por:'prueba',fecha_cambio:'2026-11-01'},
+    {id:'nuevo',parcela_id:x[0]!.parcela.id,eslabon_anterior:ESLABONES[1],eslabon_nuevo:ESLABONES[3],evidencia_url:'privada',observacion:'Prueba',registrado_por:'prueba',fecha_cambio:'2026-12-01'})
+  data.evaluaciones=[cut(x[2]!,'inicial','validado'),{...cut(x[2]!,'final','borrador'),eslabon_actual:ESLABONES[3]}]
+  data.evaluaciones[0]!.eslabon_actual=ESLABONES[2]
+  const rows=buildRecordsView(data,[]).official
+  expect(rows.map(r=>r.eslabon)).toEqual([ESLABONES[3],ESLABONES[0],ESLABONES[2],null])
+  expect(orderByChain(rows,'avanzado').map(r=>r.eslabon)).toEqual([ESLABONES[3],ESLABONES[2],ESLABONES[0],null])
+  expect(orderByChain(rows,'inicio').map(r=>r.eslabon)).toEqual([ESLABONES[0],ESLABONES[2],ESLABONES[3],null])
  })
 })

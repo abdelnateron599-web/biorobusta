@@ -1,8 +1,9 @@
 import {useId,useMemo,useState} from 'react'
 import {ArrowRight,ClipboardList,CloudOff,FileWarning,Plus,Search} from 'lucide-react'
 import type {Task} from '../syncService'
-import {ESLABON_LABEL,type DatosProyecto,type Estado,type Evaluacion,type Parcela,type Productor,type Territorio,type TipoEvaluacion} from '../types'
+import {ESLABONES,ESLABON_LABEL,type DatosProyecto,type Estado,type Evaluacion,type Parcela,type Productor,type Territorio,type TipoEvaluacion} from '../types'
 
+type StageSort='avanzado'|'inicio'|'nombre'
 type RecordsFilter='todos'|'inicial'|'final'|'observados'|'borradores'|'completos'|'pendientes'
 type OfficialRecord={
  id:string;productor?:Productor;parcela?:Parcela;territorio?:Territorio
@@ -62,7 +63,7 @@ export function buildRecordsView(data:DatosProyecto,pending:readonly Task[]):Rec
    .sort((a,b)=>(b.fecha_levantamiento||'').localeCompare(a.fecha_levantamiento||''))
   const eslabon=(parcela?history.get(parcela.id)?.eslabon_nuevo??parcela.eslabon_actual:null)??validated[0]?.eslabon_actual??null
   official.push({id:parcela?'parcela:'+parcela.id:'productor:'+productor!.id,productor,parcela,territorio,inicial,final,eslabon,pendingCount:0,
-   search:terms([productor?.nombre_completo,productor?.codigo_productor,parcela?.nombre_finca,parcela?.codigo_parcela,territorio?.distrito,territorio?.comunidad])})
+   search:terms([productor?.nombre_completo,productor?.codigo_productor,parcela?.nombre_finca,parcela?.codigo_parcela,territorio?.distrito,territorio?.comunidad,eslabon?ESLABON_LABEL[eslabon]:null])})
  }
  for(const h of data.parcelas)add(producers.get(h.productor_id),h)
  for(const p of data.productores)if(!ownParcels.has(p.id))add(p)
@@ -93,6 +94,26 @@ export function filterOfficialRecords(rows:OfficialRecord[],filter:Exclude<Recor
   filter==='completos'&&completed(r)))
 }
 
+const chainShort=['Producción','Postcosecha','Transformación','Comercialización'] as const
+const position=(stage:OfficialRecord['eslabon'])=>stage?ESLABONES.indexOf(stage):-1
+export function orderByChain(rows:OfficialRecord[],order:StageSort){
+ if(order==='nombre')return rows
+ return [...rows].sort((a,b)=>{
+  const left=position(a.eslabon),right=position(b.eslabon)
+  if(left<0||right<0)return Number(left<0)-Number(right<0)
+  return order==='avanzado'?right-left:left-right
+ })
+}
+export function ChainPosition({stage}:{stage:OfficialRecord['eslabon']}){
+ const selected=position(stage),label=selected<0?'Sin eslabón registrado':ESLABON_LABEL[ESLABONES[selected]!]
+ return <div className="record-chain" role="img" aria-label={'Eslabón actual: '+label}>
+  <div className="record-chain__track" aria-hidden="true">
+   {chainShort.map((name,index)=><span key={name} className="record-chain__segment" data-current={index===selected?'true':undefined} title={name} />)}
+  </div>
+  <p className="record-chain__label">{label}</p>
+ </div>
+}
+
 function CutBadge({cut,value}:{cut:TipoEvaluacion;value?:Evaluacion}){
  const state=value?.estado_validacion
  return <div className="min-w-0 text-sm">
@@ -108,7 +129,7 @@ function OfficialCard({row,onOpen}:{row:OfficialRecord;onOpen:(id:string)=>void}
    <p className="mb-0.5 text-xs font-bold text-emerald-900 [overflow-wrap:anywhere]">{[productor?.codigo_productor,parcela?.codigo_parcela].filter(Boolean).join(' · ')}</p>
    <h3 className="font-bold [overflow-wrap:anywhere]">{productor?.nombre_completo||parcela?.nombre_finca||'Expediente sin nombre'}</h3>
    <p className="mt-1 text-sm text-slate-600 [overflow-wrap:anywhere]">{[parcela?.nombre_finca,territorio?.comunidad||territorio?.distrito].filter(Boolean).join(' · ')||'Sin ubicación en la ficha'}</p>
-   {row.eslabon&&<p className="mt-1 text-xs font-semibold text-emerald-800">{ESLABON_LABEL[row.eslabon]}</p>}
+   <ChainPosition stage={row.eslabon}/>
   </div>
   <div className="grid min-w-0 grid-cols-2 gap-2">
    <CutBadge cut="inicial" value={row.inicial}/><CutBadge cut="final" value={row.final}/>
@@ -137,11 +158,11 @@ function LocalCard({row,onOpen,online}:{row:PendingRecord;onOpen:(t:Task)=>void;
 
 const pageSize=24
 export function RecordsView({data,pending,onOpenRecord,onOpenPending,onNew,online=true}:RecordsViewProps){
- const [filter,setFilter]=useState<RecordsFilter>('todos'),[query,setQuery]=useState(''),[limit,setLimit]=useState(pageSize)
+ const [filter,setFilter]=useState<RecordsFilter>('todos'),[query,setQuery]=useState(''),[limit,setLimit]=useState(pageSize),[sort,setSort]=useState<StageSort>('avanzado')
  const model=useMemo(()=>buildRecordsView(data,pending),[data,pending])
  const filterId=useId(),localOnly=filter==='pendientes'
  const counts=useMemo(()=>Object.fromEntries(recordFilters.map(({id})=>[id,id==='pendientes'?model.local.filter(r=>findText(r.search,query)).length:filterOfficialRecords(model.official,id,query).length])),[model,query])
- const official=localOnly?[]:filterOfficialRecords(model.official,filter,query)
+ const official=localOnly?[]:orderByChain(filterOfficialRecords(model.official,filter,query),sort)
  const local=localOnly?model.local.filter(r=>findText(r.search,query)):[]
  const total=localOnly?local.length:official.length
  const resultName=localOnly?(total===1?'cambio local':'cambios locales'):(total===1?'expediente':'expedientes')
@@ -165,6 +186,16 @@ export function RecordsView({data,pending,onOpenRecord,onOpenPending,onNew,onlin
    <div role="group" aria-label="Filtrar registros" className="mt-3 flex flex-wrap gap-2">
     {recordFilters.map(({id,label})=><button key={id} className={id===filter?'button':'secondary'} type="button" aria-pressed={id===filter} onClick={()=>select(id)}>{label} <span className="tabular-nums" aria-hidden="true">({counts[id]})</span></button>)}
    </div>
+   {!localOnly&&<div className="record-chain-controls">
+    <p className="text-sm text-slate-700"><strong className="block">Eslabón actual</strong> Producción → Postcosecha → Transformación → Comercialización</p>
+    <label className="text-sm font-semibold"><span id={filterId+'-order'}>Ordenar por</span>
+     <select className="input" aria-labelledby={filterId+'-order'} value={sort} onChange={e=>{setSort(e.target.value as StageSort);setLimit(pageSize)}}>
+      <option value="avanzado">De comercialización a producción</option>
+      <option value="inicio">De producción a comercialización</option>
+      <option value="nombre">Nombre del productor</option>
+     </select>
+    </label>
+   </div>}
    <p className="mt-3 text-sm text-slate-600" role="status">{total} {resultName}{query.trim()?' para la búsqueda':''}{!online?' · Sin conexión: se muestran los datos guardados en este dispositivo.':''}</p>
   </div>
   {total>0?<>
