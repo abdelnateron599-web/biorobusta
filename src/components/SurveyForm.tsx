@@ -5,7 +5,7 @@ import {cerezaDisponible,cuadre,destinos,destinosSinProceso,mensajeCuadre,valida
 import {Choices,RecordCodeField,CostsEditor,Field,firstDuplicateLotCode,LotsEditor,SalesEditor,Section,type Option,type Value} from './SurveyControls'
 import {ActivityChoices,ConnectionChoices,LegalDocumentChoices,SalesChoices} from './SurveyFieldChoices'
 import {HealthSurvey} from './HealthSurvey'
-import {cherryForProcessing,displayNumber,emptyV2,factorFor,money,normalizedQQ,saveFactors,summarize,validateV2,type Answer,type SurveyV2,type Technology} from '../surveyV2'
+import {cherryForProcessing,displayNumber,emptyV2,factorFor,FINANCIAL_FIELDS,money,normalizedQQ,reconcileFinancial,saveFactors,summarize,TOTAL_COST_CHOICE,validateV2,type Answer,type FinancialItem,type SurveyV2,type Technology} from '../surveyV2'
 import {db} from '../supabaseClient'
 const pasoNames=['Productor','Finca','Insumos','Manejo agronómico','Cosecha','Postcosecha y beneficio','Comercialización','Cierre']
 const fmt=(x:number)=>displayNumber(x)
@@ -82,9 +82,30 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
    setChanged(true);set(old=>({...old,actualizarMaestro:true,parcela:{...old.parcela,latitud:Number(latitude.toFixed(6)),longitud:Number(longitude.toFixed(6)),...(altitude!==null?{altitud_m:Math.round(altitude)}:{})}}));setGps('Ubicación capturada. Precisión estimada: '+Math.round(accuracy)+' m.')
   },()=>setGps('No se pudo captar la ubicación. Revisa el permiso de GPS o escribe las coordenadas.'),{enableHighAccuracy:true,timeout:12000,maximumAge:0})
  }
+ const financial=reconcileFinancial(e,v,equivalencias,initial.evaluacion)
+ const financialAmount=(value:number|null)=>value===null?'Sin dato':'B/. '+fmt(value)
+ const reconciliation=(fields:FinancialItem[])=><>
+  {fields.map(field=>{
+   const {key,label}=FINANCIAL_FIELDS[field],item=financial.items[field]
+   if(item.prior===null&&!item.rows&&v.answers[key]==null)return null
+   const zeroAllowed=(field!=='ventas'||(e.destino_venta_cereza_qq??0)<=0)&&(!item.rows||item.complete&&item.total===0)
+   const opts:Option[]=[['conservar','Conservar el monto registrado'],['detalle','Confirmar que el detalle cubre todo el rubro'],['cero','Confirmar que este rubro es cero']]
+   const usableOpts=opts.filter(o=>o[0]===item.requested||o[0]==='conservar'||o[0]==='detalle'&&item.complete||o[0]==='cero'&&zeroAllowed)
+   return <div key={key} className="min-w-0 rounded-xl border border-emerald-900/10 bg-emerald-50/60 p-3">
+    <h3 className="font-semibold">{label}</h3>
+    {item.prior!==null&&<p className="mt-1 text-sm">Monto registrado: <strong>{financialAmount(item.prior)}</strong></p>}
+    <p className="text-sm">Detalle capturado{item.complete?'':' (incompleto)'}: <strong>{financialAmount(item.total)}</strong></p>
+    <p className="mb-2 text-sm">Monto que se guardará: <strong>{financialAmount(item.totalOfficial)}</strong>{item.used==='conservar'&&item.prior!==null?' (se conserva el anterior)':''}</p>
+    <Field label={'Cómo tratar '+label.toLocaleLowerCase('es')} kind="select" val={item.requested} opts={usableOpts} onChange={q=>answer(key,q??'conservar')}/>
+    {field==='transporte'&&<p className="mt-1 text-sm">Confirma el detalle solo si incluye tanto el traslado de cosecha como el traslado final, cuando correspondan.</p>}
+    {field==='ventas'&&<p className="mt-1 text-sm">Incluye las ventas directas en cereza y las de los lotes procesados. El detalle no se suma al ingreso previo.</p>}
+    {item.used!==item.requested&&<p className="mt-1 text-sm text-amber-900">Completa el detalle o confirma que no hubo monto. Lo incompleto no sustituye el valor registrado.</p>}
+   </div>
+  })}
+ </>
  function prepare(state:Estado){
   const prepared=saveFactors(v,equivalencias)
-  const candidate:Expediente={...x,productor:{...p,codigo_productor:p.codigo_productor.trim().toUpperCase()},parcela:{...h,codigo_parcela:h.codigo_parcela.trim().toUpperCase()},evaluacion:{...summarize({...e,destino_procesamiento_qq:priorProcessing},prepared,equivalencias),estado_validacion:state}}
+  const candidate:Expediente={...x,productor:{...p,codigo_productor:p.codigo_productor.trim().toUpperCase()},parcela:{...h,codigo_parcela:h.codigo_parcela.trim().toUpperCase()},evaluacion:{...summarize({...e,destino_procesamiento_qq:priorProcessing},prepared,equivalencias,initial.evaluacion),estado_validacion:state}}
   return {prepared,candidate}
  }
  function firstIssue(state:Estado,onlyStep?:number):SurveyIssue|null{
@@ -210,14 +231,23 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
     {extra('capacidad_estado','¿En qué estado entra el café al secado?','select',[['Cereza','Cereza entera (ruta natural)'],['Pergamino','Café despulpado: pergamino húmedo (código anterior)'],['Pergamino húmedo','Café despulpado: pergamino húmedo']].filter(o=>o[0]!=='Pergamino'||v.answers.capacidad_estado==='Pergamino').map(o=>[o[0]!,o[1]!] as const))}
     <p className="sm:col-span-2 text-sm text-slate-700">La capacidad se mide al cargar el secador, antes de que el café pierda humedad.</p>
    </>}
-  </Section><div data-survey-field="costos" tabIndex={-1}><CostsEditor v={v} patch={vPatch}/></div></>,
+  </Section><div data-survey-field="costos" tabIndex={-1}><CostsEditor v={v} patch={vPatch}/></div>
+  {(financial.hasIndependentTotal||(['procesamiento_secado','empaque','transporte'] as const).some(key=>financial.items[key].prior!==null||financial.items[key].rows>0||v.answers[FINANCIAL_FIELDS[key].key]!=null))&&
+   <Section title="Conciliación de costos">
+    {reconciliation(['procesamiento_secado','empaque','transporte'])}
+    {financial.hasIndependentTotal&&<div className="min-w-0 rounded-xl border border-emerald-900/10 bg-emerald-50/60 p-3 sm:col-span-2">
+     <p className="font-semibold">Total anterior sin desglose conciliado: {financialAmount(financial.oldCostTotal)}</p>
+     <p className="text-sm">Suma de rubros: {financialAmount(financial.calculatedCostTotal)}. Solo reemplaza el total anterior si esta suma cubre todos los costos de la evaluación.</p>
+     <Field label="Cómo tratar el total anterior" kind="select" val={financial.requestedTotal} opts={financial.calculatedCostTotal===null?[['conservar','Conservar el total anterior']]:[['conservar','Conservar el total anterior'],['detalle','Confirmar que los rubros cubren todos los costos']]} onChange={q=>answer(TOTAL_COST_CHOICE,q??'conservar')}/>
+    </div>}
+   </Section>}
+  </>,
   <><Section title="Canal y mercado">
    <SalesChoices evaluation={e} onChange={evalPatch}/>
    {ev('cafe_comprado_terceros_qq','Café comprado a terceros (qq; no se suma a la cosecha propia)','number')}
    {ev('valor_autoconsumo_calculado','Valor estimado del autoconsumo (B/.; separado de las ventas)','number')}
    {ev('lleva_registros','¿Lleva registros de ingresos y gastos?','bool')}{ev('acceso_credito','¿Tiene acceso a crédito?','bool')}
-   {e.ingresos_ventas_total!==null&&v.movements.length===0&&<p className="sm:col-span-2 text-sm">Ingreso previo registrado: B/. {fmt(e.ingresos_ventas_total)}. Se conserva hasta que registres las ventas desglosadas.</p>}
-  </Section><div data-survey-field="ventas" tabIndex={-1}><SalesEditor v={v} eq={equivalencias} patch={vPatch}/></div><Section title="Marca y registros">
+  </Section><div data-survey-field="ventas" tabIndex={-1}><SalesEditor v={v} eq={equivalencias} patch={vPatch}/></div>{(financial.items.ventas.prior!==null||financial.items.ventas.rows>0||v.answers.conciliacion_ventas!=null)&&<Section title="Conciliación de ventas">{reconciliation(['ventas'])}</Section>}<Section title="Marca y registros">
    {ev('nombre_marca','Marca del café')}{ev('registro_mida','¿Está inscrito como productor en el SIGAP del MIDA?','select',registry.slice(0,3))}
    {extra('registro_agroindustrias','¿Cuenta con registro ante Agroindustrias del MIDA?','select',registry)}
    {extra('registro_marca','¿Cuenta con registro de marca?','select',registry)}<LegalDocumentChoices evaluation={e} onChange={evalPatch}/>

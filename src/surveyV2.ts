@@ -71,19 +71,87 @@ export function saveFactors(v:SurveyV2,eq:Equivalencia[]):SurveyV2{
  return {...v,lots:v.lots.map(l=>({...l,weights:Object.fromEntries(applicableStages(l.route).flatMap(s=>l.weights[s]?[[s,remember(l.weights[s]!,stageState(l.route,s))]]:[]))})),
   movements:v.movements.map(m=>({...m,weight:remember(m.weight,stageState(lookupLot(v,m.lotId)?.route??'natural',m.stage))}))}
 }
-export function summarize(e:Evaluacion,v:SurveyV2,eq:Equivalencia[]):Evaluacion{
- const costs={...e.costos_desglose}
- if(v.costs.length){
-  costs.procesamiento_secado=sumKnown(v.costs.filter(c=>c.operation!=='Empaque'&&c.operation!=='Transporte final').map(operationTotal))
-  costs.empaque=sumKnown(v.costs.filter(c=>c.operation==='Empaque').map(operationTotal))
+export const FINANCIAL_FIELDS={
+ procesamiento_secado:{key:'conciliacion_procesamiento',label:'Procesamiento y secado'},
+ empaque:{key:'conciliacion_empaque',label:'Empaque'},
+ transporte:{key:'conciliacion_transporte',label:'Transporte'},
+ ventas:{key:'conciliacion_ventas',label:'Ingresos por ventas'},
+} as const
+export const TOTAL_COST_CHOICE='conciliacion_total_costos'
+export const FINANCIAL_REVISION='conciliacion_revision'
+export type FinancialItem=keyof typeof FINANCIAL_FIELDS
+export type FinancialMode='conservar'|'detalle'|'cero'
+const buckets=['procesamiento_secado','empaque','transporte'] as const
+const finiteAmount=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<1e9
+const fieldCost=(c:Cost):typeof buckets[number]=>c.operation==='Empaque'?'empaque':c.operation==='Transporte final'?'transporte':'procesamiento_secado'
+const statedMode=(v:SurveyV2,key:string):FinancialMode|null=>{
+ const mode=v.answers[key]
+ return mode==='conservar'||mode==='detalle'||mode==='cero'?mode:null
+}
+const sumMoney=(amounts:unknown[]):number|null=>{
+ const valid=amounts.filter(finiteAmount)
+ return valid.length?round(valid.reduce((total,n)=>total+round(n),0)):null
+}
+type DetailAmount={total:number|null;complete:boolean;rows:number}
+export function financialDetail(v:SurveyV2,e:Evaluacion,eq:Equivalencia[]):Record<FinancialItem,DetailAmount>{
+ const cost=(field:typeof buckets[number])=>{
+  const entries=v.costs.filter(c=>fieldCost(c)===field)
+  const amounts=entries.map(operationTotal)
+  const q=v.answers.qq_transporte,t=v.answers.tarifa_transporte
+  const harvest=field==='transporte'&&(q!=null||t!=null)
+  if(harvest)amounts.push(finiteAmount(q)&&finiteAmount(t)?money(q,t):null)
+  return {total:sumMoney(amounts),rows:amounts.length,complete:amounts.length>0&&amounts.every(finiteAmount)&&entries.every(c=>finiteAmount(c.qq)&&!!lookupLot(v,c.lotId))}
  }
- const harvestTransport=money(v.answers.qq_transporte as number??null,v.answers.tarifa_transporte as number??null)
- if(harvestTransport!==null||v.costs.some(c=>c.operation==='Transporte final'))costs.transporte=sumKnown([harvestTransport,...v.costs.filter(c=>c.operation==='Transporte final').map(operationTotal)])
+ const sales=v.movements.filter(x=>x.outlet==='Venta')
+ const soldDirect=sumKnown(sales.filter(x=>x.lotId==='directa').map(x=>normalizedQQ(x.weight,'cereza',eq)))
+ const direct=e.destino_venta_cereza_qq??0
+ const recordedDirect=sales.filter(x=>x.lotId==='directa')
+ const directCovered=direct<=0||(soldDirect!==null&&Math.abs(direct-soldDirect)<=0.01&&recordedDirect.every(x=>normalizedQQ(x.weight,'cereza',eq)!==null))
+ return {procesamiento_secado:cost('procesamiento_secado'),empaque:cost('empaque'),transporte:cost('transporte'),ventas:{
+  total:sumMoney(sales.map(x=>money(x.weight.amount,x.price))),rows:sales.length,complete:sales.length>0&&directCovered&&sales.every(x=>x.weight.status==='medido'&&finiteAmount(x.weight.amount)&&finiteAmount(x.price)&&!!x.destination.trim()&&!!x.weight.unit.trim()),
+ }}
+}
+export function reconcileFinancial(e:Evaluacion,v:SurveyV2,eq:Equivalencia[],baseline:Evaluacion=e){
+ const costs={...e.costos_desglose}
+ const details=financialDetail(v,e,eq),answers={...v.answers}
+ const items={} as Record<FinancialItem,DetailAmount&{prior:number|null;requested:FinancialMode;used:FinancialMode;totalOfficial:number|null}>
+ for(const field of [...buckets,'ventas'] as const){
+  const {key}=FINANCIAL_FIELDS[field]
+  const detail=details[field]
+  const prior=(field==='ventas'?baseline.ingresos_ventas_total:baseline.costos_desglose?.[field])??null
+  const chosen=statedMode(v,key)
+  const requested=chosen??(prior===null?'detalle':'conservar')
+  const canBeZero=field!=='ventas'||(e.destino_venta_cereza_qq??0)<=0
+  const validZero=canBeZero&&(!detail.rows||detail.complete&&detail.total===0)
+  const used=requested==='detalle'&&!detail.complete||requested==='cero'&&!validZero?'conservar':requested
+  const totalOfficial=used==='cero'?0:used==='detalle'?detail.total:prior
+  // A removed last row does not mean zero. After saving an incomplete edit the archived
+  // value stays protected until the technician explicitly reconciles the new breakdown.
+  if(totalOfficial!==null||chosen!==null)answers[key]=used
+  if(field!=='ventas'&&(totalOfficial!==null||field in costs))costs[field]=totalOfficial
+  items[field]={...detail,prior,requested,used,totalOfficial}
+ }
+ const oldCostTotal=baseline.costo_monetario_total
+ const oldBreakdown=sumMoney(Object.values(baseline.costos_desglose??{}))
+ const calculatedCostTotal=sumMoney(Object.values(costs))
+ const hasIndependentTotal=oldCostTotal!=null&&oldCostTotal!==oldBreakdown
+ const requestedTotal=statedMode(v,TOTAL_COST_CHOICE)??(hasIndependentTotal?'conservar':'detalle')
+ const keepTotal=oldCostTotal!=null&&(requestedTotal==='conservar'||calculatedCostTotal===null)
+ const totalCost=keepTotal?oldCostTotal:calculatedCostTotal
+ if(hasIndependentTotal||statedMode(v,TOTAL_COST_CHOICE)!==null)answers[TOTAL_COST_CHOICE]=keepTotal?'conservar':'detalle'
+ // Only the updated form stamps the current base revision. A cached client that
+ // carries yesterday's reconciliation answers cannot authorize a new replacement.
+ if(FINANCIAL_REVISION in answers||totalCost!==null||Object.values(items).some(item=>item.rows||item.totalOfficial!==null))
+  answers[FINANCIAL_REVISION]=baseline.revision
+ return {costs,items,answers,totalCost,calculatedCostTotal,oldCostTotal,hasIndependentTotal,keepTotal,requestedTotal}
+}
+export function summarize(e:Evaluacion,v:SurveyV2,eq:Equivalencia[],baseline:Evaluacion=e):Evaluacion{
+ const financial=reconcileFinancial(e,v,eq,baseline)
  const official=(stage:Stage,route?:Route)=>{const s=stageTotal(v,route,stage,eq);return s.partial?null:s.total}
  const processing=cherryForProcessing(v,e.destino_procesamiento_qq,eq)
- return {...e,encuesta_v2:v,destino_procesamiento_qq:processing??e.destino_procesamiento_qq,costos_desglose:costs,costo_monetario_total:sumKnown(Object.values(costs)),
-  ...(v.lots.length?{cosecha_pergamino_qq:official('secado','despulpado'),cosecha_oro_qq:official('pilado'),cosecha_tostado_qq:official('tostado')}:{}),
-  ...(v.movements.some(x=>x.outlet==='Venta')?{ingresos_ventas_total:saleTotal(v)}:{})}
+ return {...e,encuesta_v2:{...v,answers:financial.answers},destino_procesamiento_qq:processing??e.destino_procesamiento_qq,costos_desglose:financial.costs,
+  costo_monetario_total:financial.totalCost,ingresos_ventas_total:financial.items.ventas.totalOfficial,
+  ...(v.lots.length?{cosecha_pergamino_qq:official('secado','despulpado'),cosecha_oro_qq:official('pilado'),cosecha_tostado_qq:official('tostado')}:{}),}
 }
 export const validNumber=(n:number|null)=>n===null||(Number.isFinite(n)&&n>=0&&n<1e9)
 export function validateV2(v:SurveyV2,final:boolean,processQQ:number|null,saleCherryQQ:number|null,eq:Equivalencia[]):{step:number;error:string}|null{

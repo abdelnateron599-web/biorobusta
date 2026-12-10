@@ -17,6 +17,25 @@ function normalized(value:unknown):unknown {
  return value
 }
 export const sameSurveyValue=(a:unknown,b:unknown)=>JSON.stringify(normalized(a))===JSON.stringify(normalized(b))
+const finances=['costos_desglose','costo_monetario_total','ingresos_ventas_total','encuesta_v2'] as const
+const financeName='conciliacion_financiera'
+const financeChoice='evaluacion:'+financeName
+const sansFinancialRevision=(value:Evaluacion['encuesta_v2'])=>{
+ if(!value)return value
+ const {conciliacion_revision:_revision,...answers}=value.answers
+ return {...value,answers}
+}
+const financialSurveyFields=(e:Evaluacion)=>{
+ const v=sansFinancialRevision(e.encuesta_v2)
+ return {costs:v?.costs??[],sales:v?.movements.filter(m=>m.outlet==='Venta')??[],
+  answers:Object.fromEntries(Object.entries(v?.answers??{}).filter(([k])=>k.startsWith('conciliacion_')||k==='qq_transporte'||k==='tarifa_transporte'))}
+}
+const financialChanged=(a:Evaluacion,b:Evaluacion)=>
+ finances.slice(0,3).some(k=>!sameSurveyValue(a[k],b[k]))||!sameSurveyValue(financialSurveyFields(a),financialSurveyFields(b))
+const financeSnapshot=(e:Evaluacion)=>({monto_costos:e.costo_monetario_total,monto_ventas:e.ingresos_ventas_total,
+ rubros:e.costos_desglose,
+ ...(e.encuesta_v2?{cuestionario_vinculado:sansFinancialRevision(e.encuesta_v2)}:{}),
+})
 function assertSameIdentity(x:Expediente, remote:SurveyRemote){
  for(const scope of scopes){
   const other=remote[scope]
@@ -38,15 +57,22 @@ export function getReviewFields(x:Expediente,remote:SurveyRemote):ReviewField[]{
  return scopes.flatMap((scope)=>{
   const remoteRow=remote[scope]
   if(!remoteRow||!stale(x,remote,scope))return []
+  const finance=scope==='evaluacion'&&financialChanged(x.evaluacion,remoteRow as Evaluacion)
   const pendingPhoto=scope==='evaluacion'&&!!x.fotoRegistro
   const keys=Object.keys(x[scope]);if(pendingPhoto&&!keys.includes('foto_registro'))keys.push('foto_registro')
-  return keys.flatMap(key=>{
-   if(excluded[scope].has(key))return []
+  const rows:ReviewField[]=keys.flatMap(key=>{
+   if(excluded[scope].has(key)||finance&&finances.some(k=>k===key))return []
    const local=pendingPhoto&&key==='foto_registro'?'Nueva foto pendiente':row(x[scope])[key],actual=row(remoteRow)[key]
    // An absent optional column means this version of the app didn't edit it.
-   if(local===undefined||sameSurveyValue(local,actual))return []
+   if(local===undefined||(scope==='evaluacion'&&key==='encuesta_v2'
+     ?sameSurveyValue(sansFinancialRevision(x.evaluacion.encuesta_v2),sansFinancialRevision((remoteRow as Evaluacion).encuesta_v2))
+     :sameSurveyValue(local,actual)))return []
    return [{id:scope+':'+key,scope,key,local,actual}]
   })
+  // A choice applies to official amounts and the source data that determines them.
+  // Picking a total without its linked breakdown could reintroduce a silent overwrite.
+  if(finance)rows.push({id:financeChoice,scope,key:financeName,local:financeSnapshot(x.evaluacion),actual:financeSnapshot(remoteRow as Evaluacion)})
+  return rows
  })
 }
 export function stageConflictReview(x:Expediente,remote:SurveyRemote,choices:Record<string,ReviewChoice>):Expediente{
@@ -62,7 +88,7 @@ export function stageConflictReview(x:Expediente,remote:SurveyRemote,choices:Rec
   const next={...other}
   if(modified){
    for(const [key,value] of Object.entries(x[scope])){
-    if(value===undefined||excluded[scope].has(key)||choices[scope+':'+key]==='actual')continue
+    if(value===undefined||excluded[scope].has(key)||choices[scope+':'+key]==='actual'||scope==='evaluacion'&&finances.some(k=>k===key)&&choices[financeChoice]==='actual')continue
     row(next)[key]=structuredClone(value)
    }
    if(scope==='evaluacion')row(next).estado_validacion=x.evaluacion.estado_validacion

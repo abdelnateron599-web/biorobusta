@@ -590,3 +590,15 @@ dialog.producer-drawer{border-start-start-radius:1.8rem;border-end-start-radius:
  .survey-actions .button{font-size:.91rem}
  .survey-actions .secondary{font-size:.8rem}
 }
+
+/* Navigation between the matrix and the private registry. */
+.workspace-switch{
+ display:inline-flex;max-width:100%;gap:.25rem;padding:.25rem;
+ border:1px solid var(--frame);border-radius:100vw;background:var(--chrome-base);
+ box-shadow:var(--surface-shadow);
+}
+.workspace-switch .secondary{border-color:transparent;box-shadow:none;background:transparent}
+.workspace-switch .secondary[aria-pressed=true]{
+ color:var(--brand-leaf-deep);background:#fff;border-color:#acc3a5;
+ box-shadow:0 2px 5px #21480f20;
+}

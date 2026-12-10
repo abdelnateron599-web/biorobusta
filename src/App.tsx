@@ -1,7 +1,8 @@
 import {useCallback,useEffect,useState,type FormEvent} from 'react'
 import type {Session} from '@supabase/supabase-js'
-import {ArrowRight,CloudOff,Globe2,LockKeyhole,LogOut,MoreHorizontal,RefreshCw,Settings2,Wifi} from 'lucide-react'
-import {Dashboard} from './components/Dashboard'
+import {ArrowRight,CloudOff,Globe2,LayoutGrid,ListChecks,LockKeyhole,LogOut,MoreHorizontal,RefreshCw,Settings2,Wifi} from 'lucide-react'
+import {Dashboard,ExpedienteDrawer} from './components/Dashboard'
+import {RecordsView} from './components/RecordsView'
 import {PublicDashboard} from './components/PublicDashboard'
 import {SurveyForm} from './components/SurveyForm'
 import {Modal} from './components/ui'
@@ -82,6 +83,8 @@ const OFFLINE_ACCOUNT='biorural-authorized-device-v1'
 const lastAccount=()=>{try{return localStorage.getItem(OFFLINE_ACCOUNT)}catch{return null}}
 const rememberAccount=(uid:string|null)=>{try{if(uid)localStorage.setItem(OFFLINE_ACCOUNT,uid);else localStorage.removeItem(OFFLINE_ACCOUNT)}catch{/* IndexedDB remains authoritative for data. */}}
 function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
+ const [workspace,setWorkspace]=useState<'matriz'|'registros'>('matriz')
+ const [recordId,setRecordId]=useState<string|null>(null)
  const [data,setData]=useState(VACIO),[role,setRole]=useState<Rol|null|undefined>(undefined),[pending,setPending]=useState<Pending>([]),[online,setOnline]=useState(navigator.onLine),[error,setError]=useState(''),[notice,setNotice]=useState(''),[form,setForm]=useState<Expediente|null>(null),[promotion,setPromotion]=useState<{parcela:Parcela;stage:Eslabon}|null>(null),[catalogs,setCatalogs]=useState(false),[catalogReady,setCatalogReady]=useState(false),[formIssue,setFormIssue]=useState<SurveyIssue|null>(null),[reviewId,setReviewId]=useState<string|null>(null),[reviewedTask,setReviewedTask]=useState<Task|undefined>(undefined)
  const load=useCallback(async(known?:Rol|null)=>{
   setPending(await getQueue(uid))
@@ -110,6 +113,27 @@ function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
  const openForm=(x:Expediente|null,issue:SurveyIssue|null=null,expected?:Task)=>{setForm(x);setFormIssue(issue);setReviewedTask(expected)}
  const save=async(x:Expediente,held?:SurveyIssue)=>{await queueSurvey(uid,x,held,reviewedTask);openForm(null);setNotice(held?'Borrador guardado solo en este dispositivo. Corrige lo pendiente para enviarlo.':'Guardado en este dispositivo. La cola se enviará al recuperar conexión.');if(!held)void sync(uid).catch(e=>setError(message(e)))}
  const combined=mergePending(data,pending)
+ const openPending=(task:Task)=>{
+  if(task.data.kind==='survey'){
+   if(canReviewConflict(task)&&online){setReviewId(task.id);return}
+   if(canReviewConflict(task))setNotice('Estás viendo la copia de este dispositivo. Conéctate para comparar con la versión actual.')
+   openForm(task.data.value,repairIssue(task),task)
+   return
+  }
+  if(task.error){
+   requestAnimationFrame(()=>document.getElementById('pending-'+task.id)?.focus())
+   return
+  }
+  setNotice(online?'La evidencia sigue en la cola. Usa «Sincronizar» para enviarla.':'La evidencia se conserva en este dispositivo hasta que vuelva la conexión.')
+ }
+ const editRecord=(n:Parcela,t:TipoEvaluacion)=>{
+  setRecordId(null)
+  const local=pending.find(q=>q.data.kind==='survey'&&q.data.value.parcela.id===n.id&&q.data.value.evaluacion.tipo_evaluacion===t)
+  if(local?.data.kind==='survey'){openPending(local);return}
+  const p=combined.productores.find(p=>p.id===n.productor_id),s=combined.evaluaciones.find(x=>x.parcela_id===n.id&&x.tipo_evaluacion===t)
+  if(p)openForm(nuevo(p,n,t,s))
+ }
+ const promote=(parcela:Parcela,stage:Eslabon)=>{setRecordId(null);setPromotion({parcela,stage})}
  const codeTaken=(scope:'productor'|'parcela',id:string,value:string)=>{
   const prefix=scope==='productor'?'PRO':'PAR'
   const key=(code:string)=>canonicalRecordCode(prefix,code)||code.trim().toUpperCase()
@@ -140,12 +164,19 @@ function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
  {error&&<p className="error mb-3" role="alert">{error}</p>}{notice&&<p className="tag mb-3" role="status">{notice}</p>}
  {role===undefined?<p className="panel">Comprobando permisos…</p>:role===null?<p className="panel">{online?'La cuenta no está habilitada para el proyecto.': 'Inicia sesión con conexión en este dispositivo antes de usarlo en campo.'}</p>:
  <>
- {!form&&pending.some(t=>t.error)&&<section className="panel queue-panel mb-4"><h2 className="font-bold">Cambios aún no enviados</h2>{pending.filter(t=>t.error).map(t=>{const fix=repairIssue(t),conflict=canReviewConflict(t);return <div key={t.id} className="mt-2 grid min-w-0 gap-1 border-t pt-2"><div className="[overflow-wrap:anywhere]">{t.data.kind==='survey'?t.data.value.productor.codigo_productor||'Borrador sin código':'Evidencia de eslabón'} · {fix?.error??t.error}</div><div className="flex flex-wrap gap-2">{conflict&&<button className="button" type="button" disabled={!online} onClick={()=>setReviewId(t.id)}>Revisar diferencias</button>}{conflict&&!online&&<p className="self-center text-sm">Conéctate para revisar la versión actual.</p>}{t.data.kind==='survey'&&<button className="secondary" onClick={()=>{if(t.data.kind!=='survey')return;const x=t.data.value
+ {!form&&<nav className="workspace-switch mb-4" aria-label="Área de trabajo">
+  <button type="button" className="secondary" aria-pressed={workspace==='matriz'} onClick={()=>{setRecordId(null);setWorkspace('matriz')}}><LayoutGrid size={17} aria-hidden="true"/> Matriz</button>
+  <button type="button" className="secondary" aria-pressed={workspace==='registros'} onClick={()=>{setRecordId(null);setWorkspace('registros')}}><ListChecks size={17} aria-hidden="true"/> Registros</button>
+ </nav>}
+ {!form&&pending.some(t=>t.error)&&<section className="panel queue-panel mb-4"><h2 className="font-bold">Cambios aún no enviados</h2>{pending.filter(t=>t.error).map(t=>{const fix=repairIssue(t),conflict=canReviewConflict(t);return <div key={t.id} id={'pending-'+t.id} tabIndex={-1} className="mt-2 grid min-w-0 gap-1 border-t pt-2"><div className="[overflow-wrap:anywhere]">{t.data.kind==='survey'?t.data.value.productor.codigo_productor||'Borrador sin código':'Evidencia de eslabón'} · {fix?.error??t.error}</div><div className="flex flex-wrap gap-2">{conflict&&<button className="button" type="button" disabled={!online} onClick={()=>setReviewId(t.id)}>Revisar diferencias</button>}{conflict&&!online&&<p className="self-center text-sm">Conéctate para revisar la versión actual.</p>}{t.data.kind==='survey'&&<button className="secondary" onClick={()=>{if(t.data.kind!=='survey')return;const x=t.data.value
   if(conflict)setNotice('Estás viendo la copia de este dispositivo. Vuelve al tablero y usa Revisar diferencias para compararla sin perderla.')
-  openForm(x,fix)
+  openForm(x,fix,t)
  }}>{fix?'Ir a corregir':'Abrir copia local'}</button>}<button className="secondary" onClick={()=>{if(window.confirm('¿Descartar el cambio pendiente de este dispositivo?'))void removePending(uid,t.id)}}>Descartar</button></div></div>})}</section>}
- {form?<SurveyForm key={form.evaluacion.id} initial={form} initialIssue={formIssue} territorios={combined.territorios.filter(t=>t.activo!==false||t.id===form.productor.territorio_id)} equivalencias={combined.equivalencias} role={role} online={online} catalogReady={catalogReady} codeTaken={codeTaken} onRefreshTerritory={refresh} onOpenCatalogs={role==='coordinador'?()=>setCatalogs(true):undefined} onClose={()=>openForm(null)} onSave={save}/>:
- <Dashboard datos={combined} onNew={()=>openForm(nuevo())} onEdit={(n:Parcela,t:TipoEvaluacion)=>{const local=pending.find(q=>!q.blocked&&q.data.kind==='survey'&&q.data.value.parcela.id===n.id&&q.data.value.evaluacion.tipo_evaluacion===t);if(local?.data.kind==='survey'){openForm(local.data.value);return}const p=combined.productores.find(p=>p.id===n.productor_id),s=combined.evaluaciones.find(x=>x.parcela_id===n.id&&x.tipo_evaluacion===t);if(p)openForm(nuevo(p,n,t,s))}} onPromote={(parcela,stage)=>setPromotion({parcela,stage})}/>}
+ {form&&<SurveyForm key={form.evaluacion.id} initial={form} initialIssue={formIssue} territorios={combined.territorios.filter(t=>t.activo!==false||t.id===form.productor.territorio_id)} equivalencias={combined.equivalencias} role={role} online={online} catalogReady={catalogReady} codeTaken={codeTaken} onRefreshTerritory={refresh} onOpenCatalogs={role==='coordinador'?()=>setCatalogs(true):undefined} onClose={()=>openForm(null)} onSave={save}/>}
+ {
+ workspace==='registros'?<div hidden={!!form}><RecordsView data={data} pending={pending} online={online} onOpenRecord={setRecordId} onOpenPending={openPending} onNew={()=>openForm(nuevo())}/></div>:!form&&
+ <Dashboard datos={combined} onNew={()=>openForm(nuevo())} onEdit={editRecord} onPromote={promote}/>}
+ {!form&&workspace==='registros'&&recordId&&<ExpedienteDrawer datos={data} parcelaId={recordId} onClose={()=>setRecordId(null)} onEdit={editRecord} onPromote={promote}/>}
  {promotion&&<Advancement parcela={promotion.parcela} start={promotion.stage} onClose={()=>setPromotion(null)} onSave={async v=>{await queueEvidence(uid,v);setNotice('Evidencia guardada en el dispositivo. Se sincronizará al conectar.');void sync(uid).catch(e=>setError(message(e)))}}/>}
  {reviewId&&<ConflictDialog key={reviewId} id={reviewId} uid={uid} territorios={combined.territorios} onClose={()=>setReviewId(null)} onPrepare={(x,expected)=>{setReviewId(null);openForm(x,null,expected);setNotice('Abriste el formulario revisado. No se ha enviado nada. Confirma los datos y guarda cuando estén listos.')}}/>}
  {catalogs&&role==='coordinador'&&<Catalogs data={data} onClose={()=>setCatalogs(false)} reload={refresh}/>}</>}
