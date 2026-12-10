@@ -6,7 +6,7 @@ const asset = (name: string) => import.meta.env.BASE_URL + 'logos/' + name
 function BrandLogo({ group }: { group: 'project' | 'association' }) {
  const [failed, setFailed] = useState(false)
  const isProject = group === 'project'
- const name = isProject ? 'BioRural' : 'ACARO OBC'
+ const name = isProject ? 'BioRobusta' : 'ACARO OBC'
  const Icon = isProject ? Sprout : Leaf
  return <div className={'brand-logo brand-logo--' + group}>
   {failed ? <span className="brand-logo__fallback"><Icon aria-hidden="true" size={19}/><span>{name}</span></span> :
@@ -25,7 +25,7 @@ export function BrandHeader({context='Plataforma de seguimiento'}:{context?:stri
     <span className="brand-lockup__divider" aria-hidden="true"/>
     <BrandLogo group="association"/>
    </div>
-   <div className="brand-header__caption"><strong>{context}</strong><span>BioRural · Panamá</span></div>
+   <div className="brand-header__caption"><span>PROYECTO BIOROBUSTA</span><strong>{context}</strong></div>
   </div>
  </header>
 }
