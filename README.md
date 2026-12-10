@@ -89,3 +89,5 @@ Aplica [plantas-renovadas.sql](plantas-renovadas.sql) después de `sexo-producto
 ### Análisis de suelo: opción Nunca
 
 Aplica [analisis-suelo.sql](analisis-suelo.sql) después de `plantas-renovadas.sql` y antes de publicar el formulario. «Nunca» es una respuesta explícita y no cambia los «No» ni los campos vacíos anteriores.
+
+Aplica [evaluacion-residuos.sql](evaluacion-residuos.sql) después de `analisis-suelo.sql` y antes de publicar la pregunta de evaluación de residuos. El campo es opcional y no altera las respuestas anteriores.

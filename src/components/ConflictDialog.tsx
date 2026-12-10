@@ -8,7 +8,7 @@ import {Modal} from './ui'
 const sectionNames:Record<ReviewScope,string>={productor:'Productor',parcela:'Finca',evaluacion:'Evaluación'}
 const fields:Record<string,string>={
  ...Object.fromEntries(RANGOS_SIEMBRA.flatMap(([s,r,label])=>[[s,label+' · Sin renovar'],[r,label+' · Renovadas (R)']])),
- analisis_suelo:'Análisis de suelo',sexo:'Sexo',nivel_estudios:'Nivel de estudios',codigo_productor:'Código del productor',nombre_completo:'Nombre completo',telefono:'Teléfono',correo:'Correo',
+ analisis_suelo:'Análisis de suelo',tiene_evaluacion_residuos:'Evaluación de residuos',sexo:'Sexo',nivel_estudios:'Nivel de estudios',codigo_productor:'Código del productor',nombre_completo:'Nombre completo',telefono:'Teléfono',correo:'Correo',
  territorio_id:'Ubicación del territorio',tecnologia_v2:'Conectividad y tecnología',codigo_parcela:'Código de parcela',
  nombre_finca:'Nombre de finca',altitud_m:'Altitud',latitud:'Latitud',longitud:'Longitud',servicios_basicos:'Servicios básicos',
  encuesta_v2:'Respuestas detalladas: lotes, pesos, costos, ventas y otros datos',foto_registro:'Foto del expediente',

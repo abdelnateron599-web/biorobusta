@@ -201,6 +201,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
     opts={[[ 'si','Sí, en los últimos 12 meses'],['no','No en los últimos 12 meses'],['nunca','Nunca ha hecho análisis de suelo']]}
     val={e.analisis_suelo_12m===true?'si':e.analisis_suelo_12m===false&&e.analisis_suelo_nunca===true?'nunca':e.analisis_suelo_12m===false?'no':null}
     onChange={q=>evalPatch({analisis_suelo_12m:q===null?null:q==='si',analisis_suelo_nunca:q==='nunca'?true:null})}/>
+   {ev('tiene_evaluacion_residuos','¿Tiene evaluación de residuos?','bool')}
    {ev('rango_sombra','Rango de sombra','select',['0%','1-25%','26-50%','51-75%','76-100%',['no_sabe','No sabe']])}
    {ev('especies_sombra','Especies de sombra','list')}{ev('plagas_principales','Principales plagas','list')}{ev('enfermedades_principales','Principales enfermedades','list')}
    <Choices label="Prácticas de conservación de la finca" val={e.conservacion_finca??[]} options={['Barreras vivas','Barreras muertas','Curvas de nivel','Coberturas','Terrazas']} onChange={q=>evalPatch({conservacion_finca:q})}/>

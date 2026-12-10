@@ -154,3 +154,19 @@ it('admite barreras muertas y vivas juntas como prácticas independientes',()=>{
  expect(html).toMatch(/type="checkbox" checked=""\/>Barreras vivas/)
  expect(html).toMatch(/type="checkbox" checked=""\/>Barreras muertas/)
 })
+
+it('muestra la evaluación de residuos justo después del análisis de suelo, con Sí, No o Sin dato',()=>{
+ const x=nuevo()
+ const form=()=>renderToStaticMarkup(<SurveyForm initial={x} initialIssue={{paso:3,error:''}} territorios={[]} equivalencias={[]} onSave={async()=>{}} onClose={()=>{}}/>)
+ const first=form()
+ const fields=[...first.matchAll(/data-survey-field="([^"]+)"/g)].map(m=>m[1])
+ expect(fields.indexOf('analisis_suelo_12m')).toBeGreaterThanOrEqual(0)
+ expect(fields[fields.indexOf('analisis_suelo_12m')+1]).toBe('tiene_evaluacion_residuos')
+ expect(first).toContain('¿Tiene evaluación de residuos?')
+ const field=()=>form().match(/data-survey-field="tiene_evaluacion_residuos"[^>]*>(.*?)<\/select>/)?.[1]
+ expect(field()).toContain('<option value="" selected="">Sin dato</option>')
+ x.evaluacion.tiene_evaluacion_residuos=true
+ expect(field()).toContain('<option value="true" selected="">Sí</option>')
+ x.evaluacion.tiene_evaluacion_residuos=false
+ expect(field()).toContain('<option value="false" selected="">No</option>')
+})
