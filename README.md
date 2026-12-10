@@ -61,3 +61,12 @@ Antes de publicar esta rama, aplica [encuesta-v2.sql](encuesta-v2.sql) **en un S
 - Los costos por operación se proyectan al resumen histórico de costos del tablero. El transporte de la cosecha y el final se capturan por separado. Los valores ausentes no equivalen a cero.
 - La captura de salud queda **apagada**. Está separada de los datos de campo y solo puede usarse en línea por coordinación en una evaluación sincronizada, con registro explícito del consentimiento. No se guarda en el dispositivo, no entra en las métricas públicas ni se añade al historial general. Antes de activarla, ACARO debe validar propósito, aviso, responsables, permisos, retiro y eliminación de vencidos mediante una tarea administrada. No utilizar datos reales de salud durante pruebas.
 - Las fotos de registro se guardan junto con los cambios pendientes y se suben al recuperar la conexión. Si una carga no queda asociada a un expediente o se sustituye una foto, el archivo anterior queda privado; programar limpieza de archivos no referenciados conforme a la política de retención.
+
+
+### Primera validación de campo
+
+Tras aplicar `encuesta-v2.sql`, ejecuta `validacion-campo.sql` antes de publicar
+la versión con horarios estructurados, canales/mercados/eslabones múltiples y
+costos totales de operación. La migración amplía únicamente los campos admitidos
+y no reescribe registros existentes. Si se reaplica la migración v2 original,
+aplica también esta ampliación al final.
