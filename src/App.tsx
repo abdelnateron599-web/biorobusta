@@ -1,11 +1,12 @@
 import {useCallback,useEffect,useState,type FormEvent} from 'react'
 import type {Session} from '@supabase/supabase-js'
-import {CloudOff,RefreshCw} from 'lucide-react'
+import {ArrowRight,CloudOff,Globe2,LockKeyhole,LogOut,MoreHorizontal,RefreshCw,Settings2,Wifi} from 'lucide-react'
 import {Dashboard} from './components/Dashboard'
 import {PublicDashboard} from './components/PublicDashboard'
 import {SurveyForm} from './components/SurveyForm'
 import {Modal} from './components/ui'
 import {BrandHeader} from './components/BrandHeader'
+import {OriginHero} from './components/OriginHero'
 import {ConflictDialog} from './components/ConflictDialog'
 import {ESLABONES,ESLABON_LABEL,TIPOS_CAFE,VACIO,type DatosProyecto,type Eslabon,type Expediente,type Parcela,type ResumenPublico,type Rol,type TipoEvaluacion} from './types'
 import {db,supabase} from './supabaseClient'
@@ -31,7 +32,20 @@ function OpenDashboard(){
 function Login(){
  const [email,setEmail]=useState(''),[password,setPass]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false)
  const sign=async(e:FormEvent)=>{e.preventDefault();setBusy(true);setError('');try{const r=await db().auth.signInWithPassword({email,password});if(r.error)throw r.error;}catch(e){setError(message(e))}finally{setBusy(false)}}
- return <Shell context="Acceso del equipo"><section className="panel login-panel mx-auto max-w-md"><h2 className="mb-3 text-xl font-bold">Acceso del equipo</h2><p>Entra con la cuenta que habilitó la coordinación de BioRural.</p><form onSubmit={e=>void sign(e)} className="mt-4 grid gap-3"><label>Correo<input className="input" type="email" autoComplete="username" value={email} required onChange={e=>setEmail(e.target.value)}/></label><label>Contraseña<input className="input" type="password" autoComplete="current-password" value={password} required onChange={e=>setPass(e.target.value)}/></label>{error&&<p role="alert" className="error">{error}</p>}<button className="button" disabled={busy}>{busy?'Entrando…':'Iniciar sesión'}</button><a className="text-emerald-900 underline" href="/publico">Ver tablero público</a></form></section></Shell>
+ return <Shell context="Acceso del equipo"><div className="login-layout">
+  <OriginHero kicker="PROYECTO BIOROBUSTA · ACARO OBC" title="El café, desde su origen." description="Un espacio para levantar la línea base, seguir cada finca y documentar el avance del café robusta." stamp="ACCESO PRIVADO" variant="login"/>
+  <section className="panel login-panel" aria-labelledby="login-heading">
+   <span className="surface-icon" aria-hidden="true"><LockKeyhole size={21}/></span>
+   <h2 id="login-heading">Acceso del equipo</h2><p>Entra con la cuenta habilitada por coordinación.</p>
+   <form onSubmit={e=>void sign(e)} className="login-form">
+    <label>Correo<input className="input" type="email" autoComplete="username" value={email} required onChange={e=>setEmail(e.target.value)}/></label>
+    <label>Contraseña<input className="input" type="password" autoComplete="current-password" value={password} required onChange={e=>setPass(e.target.value)}/></label>
+    {error&&<p role="alert" className="error">{error}</p>}
+    <button className="button" disabled={busy}>{busy?'Entrando…':'Iniciar sesión'} <ArrowRight size={17} aria-hidden="true"/></button>
+   </form>
+   <a className="login-public" href="/publico"><Globe2 size={16} aria-hidden="true"/> Ver tablero público <ArrowRight size={15} aria-hidden="true"/></a>
+  </section>
+ </div></Shell>
 }
 function Advancement({parcela,start,onClose,onSave}:{parcela:Parcela;start:Eslabon;onClose:()=>void;onSave:(v:{parcelaId:string;eslabon:Eslabon;observacion:string;foto:Blob;extension:string})=>Promise<void>}){
  const [stage,setStage]=useState(start),[obs,setObs]=useState(''),[photo,setPhoto]=useState<File|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false)
@@ -95,11 +109,27 @@ function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
  const openForm=(x:Expediente|null,issue:SurveyIssue|null=null,expected?:Task)=>{setForm(x);setFormIssue(issue);setReviewedTask(expected)}
  const save=async(x:Expediente,held?:SurveyIssue)=>{await queueSurvey(uid,x,held,reviewedTask);openForm(null);setNotice(held?'Borrador guardado solo en este dispositivo. Corrige lo pendiente para enviarlo.':'Guardado en este dispositivo. La cola se enviará al recuperar conexión.');if(!held)void sync(uid).catch(e=>setError(message(e)))}
  const combined=mergePending(data,pending)
- return <Shell><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-2"><span className={'tag '+(online?'':'offline')}>{!online&&<CloudOff size={15}/>} {online?'En línea':'Sin conexión'}</span><span className="tag">{pending.length} pendientes</span></div><div className="flex flex-wrap gap-2"><button className="secondary" disabled={!online} onClick={()=>void sync(uid).finally(refresh).catch(e=>setError(message(e)))}><RefreshCw size={16}/> Sincronizar</button>{role==='coordinador'&&<button className="secondary" onClick={()=>setCatalogs(true)}>Catálogos</button>}<a className="secondary" href="/publico">Vista pública</a><button className="secondary" onClick={()=>{if(!pending.length||window.confirm('Quedan cambios sin sincronizar en este dispositivo. ¿Cerrar sesión?'))void db().auth.signOut({scope:'local'}).then(r=>{if(r.error&&online)setError(message(r.error));else{rememberAccount(null);onLocalLogout()}})}}>Salir</button></div></div>
+ return <Shell><div className="workspace-toolbar" aria-label="Estado del dispositivo">
+  <div className="workspace-toolbar__status">
+   <span className={'tag connection '+(online?'':'offline')}>{online?<Wifi size={15} aria-hidden="true"/>:<CloudOff size={15} aria-hidden="true"/>}{online?'En línea':'Sin conexión'}</span>
+   {pending.length>0?<span className="tag pending-count">{pending.length} {pending.length===1?'pendiente':'pendientes'}</span>:<span className="workspace-toolbar__idle">Sin cambios pendientes</span>}
+  </div>
+  <div className="workspace-toolbar__actions">
+   <button className="secondary" disabled={!online} onClick={()=>void sync(uid).finally(refresh).catch(e=>setError(message(e)))}><RefreshCw size={16} aria-hidden="true"/> Sincronizar</button>
+   <details className="workspace-menu">
+    <summary className="secondary" aria-label="Más opciones"><MoreHorizontal size={20} aria-hidden="true"/><span>Más</span></summary>
+    <div className="workspace-menu__body">
+     {role==='coordinador'&&<button type="button" onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');setCatalogs(true)}}><Settings2 size={16} aria-hidden="true"/> Catálogos</button>}
+     <a href="/publico"><Globe2 size={16} aria-hidden="true"/> Vista pública</a>
+     <button type="button" onClick={()=>{if(!pending.length||window.confirm('Quedan cambios sin sincronizar en este dispositivo. ¿Cerrar sesión?'))void db().auth.signOut({scope:'local'}).then(r=>{if(r.error&&online)setError(message(r.error));else{rememberAccount(null);onLocalLogout()}})}}><LogOut size={16} aria-hidden="true"/> Salir</button>
+    </div>
+   </details>
+  </div>
+ </div>
  {error&&<p className="error mb-3" role="alert">{error}</p>}{notice&&<p className="tag mb-3" role="status">{notice}</p>}
  {role===undefined?<p className="panel">Comprobando permisos…</p>:role===null?<p className="panel">{online?'La cuenta no está habilitada para el proyecto.': 'Inicia sesión con conexión en este dispositivo antes de usarlo en campo.'}</p>:
  <>
- {!form&&pending.some(t=>t.error)&&<section className="panel mb-4"><h2 className="font-bold">Cambios aún no enviados</h2>{pending.filter(t=>t.error).map(t=>{const fix=repairIssue(t),conflict=canReviewConflict(t);return <div key={t.id} className="mt-2 grid min-w-0 gap-1 border-t pt-2"><div className="[overflow-wrap:anywhere]">{t.data.kind==='survey'?t.data.value.productor.codigo_productor||'Borrador sin código':'Evidencia de eslabón'} · {fix?.error??t.error}</div><div className="flex flex-wrap gap-2">{conflict&&<button className="button" type="button" disabled={!online} onClick={()=>setReviewId(t.id)}>Revisar diferencias</button>}{conflict&&!online&&<p className="self-center text-sm">Conéctate para revisar la versión actual.</p>}{t.data.kind==='survey'&&<button className="secondary" onClick={()=>{if(t.data.kind!=='survey')return;const x=t.data.value
+ {!form&&pending.some(t=>t.error)&&<section className="panel queue-panel mb-4"><h2 className="font-bold">Cambios aún no enviados</h2>{pending.filter(t=>t.error).map(t=>{const fix=repairIssue(t),conflict=canReviewConflict(t);return <div key={t.id} className="mt-2 grid min-w-0 gap-1 border-t pt-2"><div className="[overflow-wrap:anywhere]">{t.data.kind==='survey'?t.data.value.productor.codigo_productor||'Borrador sin código':'Evidencia de eslabón'} · {fix?.error??t.error}</div><div className="flex flex-wrap gap-2">{conflict&&<button className="button" type="button" disabled={!online} onClick={()=>setReviewId(t.id)}>Revisar diferencias</button>}{conflict&&!online&&<p className="self-center text-sm">Conéctate para revisar la versión actual.</p>}{t.data.kind==='survey'&&<button className="secondary" onClick={()=>{if(t.data.kind!=='survey')return;const x=t.data.value
   if(conflict)setNotice('Estás viendo la copia de este dispositivo. Vuelve al tablero y usa Revisar diferencias para compararla sin perderla.')
   openForm(x,fix)
  }}>{fix?'Ir a corregir':'Abrir copia local'}</button>}<button className="secondary" onClick={()=>{if(window.confirm('¿Descartar el cambio pendiente de este dispositivo?'))void removePending(uid,t.id)}}>Descartar</button></div></div>})}</section>}
