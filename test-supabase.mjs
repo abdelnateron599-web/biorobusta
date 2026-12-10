@@ -26,6 +26,19 @@ try {
   await pg.exec(crlf);
   await pg.exec(await fs.readFile(new URL('./encuesta-v2.sql',import.meta.url),'utf8'));
   await pg.exec(await fs.readFile(new URL('./encuesta-v2.sql',import.meta.url),'utf8'));
+  const fieldMigration=await fs.readFile(new URL('./validacion-campo.sql',import.meta.url),'utf8');
+  await pg.exec(fieldMigration);
+  await pg.exec(fieldMigration);
+  const fieldSurvey = {
+    answers:{otros_insumos_finca:['Semillas o plantones'],otros_insumos_detalle:null,
+      canales_venta:['directo','asociacion'],canal_venta_otro:null,mercados_venta:['local','nacional'],
+      eslabones_actividad:['1_produccion_primaria'],documentos_legales_otro:null},
+    lots:[],movements:[],costs:[{id:'demo',lotId:'demo',operation:'Secado',state:'cereza',qq:143,rate:null,total:180}]
+  };
+  const validV2=async(v)=>(await pg.query('select biorural_privado.valida_encuesta_v2($1::jsonb) as ok',[JSON.stringify(v)])).rows[0].ok;
+  assert.equal(await validV2(fieldSurvey),true);
+  assert.equal(await validV2({...fieldSurvey,answers:{...fieldSurvey.answers,salud_privada:'rechazar'}}),false);
+  assert.equal(await validV2({...fieldSurvey,costs:[{...fieldSurvey.costs[0],total:'180'}]}),false);
   const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
   await pg.query(`insert into auth.users values ($1),($2),($3)`,[id(1),id(2),id(3)]);
   await pg.query(`insert into public.proyecto_usuarios(user_id,rol) values ($1,'coordinador'),($2,'tecnico')`,[id(1),id(2)]);

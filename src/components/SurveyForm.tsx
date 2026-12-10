@@ -1,8 +1,9 @@
 import {useLayoutEffect,useRef,useState} from 'react'
 import {LocateFixed,Save} from 'lucide-react'
-import {ESLABONES,ESLABON_LABEL,type Equivalencia,type Estado,type Evaluacion,type Expediente,type Territorio,type Rol} from '../types'
-import {cuadre,destinos,validar,validarSuperficies,type SurveyIssue} from '../validation'
+import {type Equivalencia,type Estado,type Evaluacion,type Expediente,type Territorio,type Rol} from '../types'
+import {cerezaDisponible,cuadre,destinos,destinosSinProceso,mensajeCuadre,validar,validarSuperficies,type SurveyIssue} from '../validation'
 import {Choices,CostsEditor,Field,LotsEditor,SalesEditor,Section,type Option,type Value} from './SurveyControls'
+import {ActivityChoices,ConnectionChoices,LegalDocumentChoices,SalesChoices} from './SurveyFieldChoices'
 import {HealthSurvey} from './HealthSurvey'
 import {cherryForProcessing,displayNumber,emptyV2,factorFor,money,normalizedQQ,saveFactors,summarize,validateV2,type Answer,type SurveyV2,type Technology} from '../surveyV2'
 import {db} from '../supabaseClient'
@@ -51,6 +52,10 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
  const priorProcessing=preserveLegacyProcessing?e.destino_procesamiento_qq:null
  const processing=cherryForProcessing(v,priorProcessing,equivalencias)
  const balance=cuadre({...e,destino_procesamiento_qq:processing})
+ const processingBudget=cerezaDisponible(e)
+ const hasNatural=!v.lots.length||v.lots.some(l=>l.route==='natural')
+ const hasDepulped=!v.lots.length||v.lots.some(l=>l.route==='despulpado')
+ const farmInputs=Array.isArray(v.answers.otros_insumos_finca)?v.answers.otros_insumos_finca:[]
  const [photoMessage,setPhotoMessage]=useState('')
  const vPatch=(patch:Partial<SurveyV2>)=>{if(patch.lots){setPreserveLegacyProcessing(false);if(issue?.field==='lotes'||issue?.field==='destinos')setIssue(null)}setChanged(true);set(old=>({...old,evaluacion:{...old.evaluacion,encuesta_v2:{...(old.evaluacion.encuesta_v2??emptyV2()),...patch}}}))}
  const answer=(key:string,value:Answer)=>vPatch({answers:{...v.answers,[key]:value}})
@@ -118,8 +123,8 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
     </div>}
    </div></Section>
    <Section title="Acceso y uso de tecnología"><Choices label="Dispositivos disponibles" val={deviceList} options={['Celular inteligente','Tableta','Computadora','Ninguno']} onChange={q=>tech('dispositivos',q.at(-1)==='Ninguno'?['Ninguno']:q.filter(y=>y!=='Ninguno'))}/>
-   <Field label="¿Tiene conexión a internet?" kind="select" opts={['Sí','No','Intermitente']} val={technology.conexion??null} onChange={q=>master('productor','tecnologia_v2',{...technology,conexion:q,...(q==='No'?{horario:null,horas:null}:{})})}/>
-   {(technology.conexion==='Sí'||technology.conexion==='Intermitente')&&<><Field label="Horario habitual de conexión" val={technology.horario??null} hint="Ejemplo: 6–8 p. m." onChange={q=>tech('horario',q)}/><Field {...checks('horas')} label="Horas aproximadas de conexión por día" kind="number" max={24} val={technology.horas??null} onChange={q=>tech('horas',q)}/></>}
+   <Field label="¿Tiene conexión a internet?" kind="select" opts={['Sí','No','Intermitente']} val={technology.conexion??null} onChange={q=>master('productor','tecnologia_v2',{...technology,conexion:q,...(q==='No'?{horario:null,horas:null,horario_tipo:null,horas_rango:null}:{})})}/>
+   {(technology.conexion==='Sí'||technology.conexion==='Intermitente')&&<ConnectionChoices value={technology} error={checks('horas').error} scheduleError={checks('horario').error} onChange={q=>{dismiss('horario');dismiss('horas');master('productor','tecnologia_v2',q)}}/>}
    <Field label="¿Sabe unirse a reuniones virtuales?" kind="select" opts={skills} val={technology.reuniones??null} onChange={q=>master('productor','tecnologia_v2',{...technology,reuniones:q,...(q==='No'||q===null?{plataformas:[]}:{})})}/>
    {(technology.reuniones==='Sí'||technology.reuniones==='Con ayuda')&&<Choices label="Plataformas que utiliza" options={['Zoom','Google Meet','Microsoft Teams','WhatsApp','Otra']} val={Array.isArray(technology.plataformas)?technology.plataformas:[]} onChange={q=>tech('plataformas',q)}/>}
    {([['encuestas','¿Sabe llenar encuestas digitales?'],['qr','¿Sabe escanear códigos QR?'],['mensajes','WhatsApp: enviar mensajes'],['llamadas','WhatsApp: hacer llamadas de voz'],['videollamadas','WhatsApp: hacer videollamadas']] as const).map(([key,label])=><Field key={key} label={label} val={technology[key]??null} kind="select" opts={skills} onChange={q=>tech(key,q)}/>)}</Section></>,
@@ -131,7 +136,10 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
    {(e.tipo_abono==='quimico'||e.tipo_abono==='ambos')&&<Field label="Fórmulas químicas aplicadas" val={e.detalle_abonos?.quimicos??null} onChange={q=>evalPatch({detalle_abonos:{...e.detalle_abonos,quimicos:String(q??'')}})}/>}
    {ev('productos_control','Productos usados para controlar plagas y enfermedades','list')}
    {ev('frecuencia_aplicacion','Frecuencia de aplicación','select',['Según monitoreo','Semanal','Quincenal','Mensual','Otra','No aplica'])}
-   {cost('insumos','Insumos (B/.)')}{cost('fertilizantes','Fertilizantes (B/.)')}{cost('control_plagas','Control de plagas (B/.)')}
+   <Choices label="¿Qué otros insumos usó en la finca?" val={farmInputs} options={['Semillas o plantones','Sustrato o bolsas de vivero','Materiales de siembra y mantenimiento','Otros','Ninguno']} onChange={q=>{const clean=q.at(-1)==='Ninguno'?['Ninguno']:q.filter(y=>y!=='Ninguno');vPatch({answers:{...v.answers,otros_insumos_finca:clean,...(clean.includes('Otros')?{}:{otros_insumos_detalle:null})}})}}/>
+   {farmInputs.includes('Otros')&&extra('otros_insumos_detalle','Especifica qué otros insumos usó')}
+   <p className="sm:col-span-2 text-sm text-slate-700">No vuelvas a poner abonos, fertilizantes ni productos de control de plagas en «Otros insumos».</p>
+   {cost('insumos','Otros insumos de finca (B/.)')}{cost('fertilizantes','Abonos y fertilizantes (B/.)')}{cost('control_plagas','Control de plagas y enfermedades (B/.)')}
   </Section>,
   <><Section title="Manejo agronómico y ambiental">
    {ev('analisis_suelo_12m','¿Realizó un análisis de suelo en los últimos 12 meses?','bool')}
@@ -149,17 +157,25 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
    <Field label="Unidad de la cereza" kind="select" val={wholeUnit} opts={u(['Quintal','Lata','Libra','Kilogramo','Saco','Balde',wholeUnit,...equivalencias.filter(x=>x.activo!==false&&x.tipo_cafe==='cereza').map(x=>x.unidad_nombre)])} onChange={q=>{if(q)captureWhole(wholeAmount??(!('cereza_cantidad' in v.answers)?e.cantidad_original??e.cosecha_cereza_qq:null),String(q))}}/>
    {wholeAmount!==null&&factorFor(wholeUnit,'cereza',equivalencias)===null&&<p className="sm:col-span-2 rounded-lg bg-amber-50 p-3">No hay equivalencia aprobada para esta unidad en cereza. Puedes guardar la cantidad original como borrador.</p>}
   </Section>
-  <div data-survey-field="lotes" tabIndex={-1}><LotsEditor v={v} eq={equivalencias} patch={vPatch}/></div>
-  <div data-survey-field="destinos" tabIndex={-1}><Section title="Distribución de la cereza fresca">
+  <div data-survey-field="destinos" tabIndex={-1}><Section title="1. Distribuye la cereza fresca">
+   <p className="sm:col-span-2 text-sm text-slate-700">Anota únicamente lo que se vendió, se usó o se perdió mientras aún era cereza fresca. El café que consumiste o vendiste después de secar, pilar o tostar se registra como salida del lote, no aquí.</p>
+   {destinos.map((k,i)=>k==='destino_procesamiento_qq'?null:ev(k,lblDest[i]+' (qq)','number'))}
+   <button type="button" className="secondary self-end" onClick={()=>evalPatch(Object.fromEntries(destinosSinProceso.filter(k=>e[k]===null).map(k=>[k,0])))}>Confirmar los destinos vacíos como cero</button>
    <div className="sm:col-span-2 rounded-xl bg-emerald-50 p-3">
-    <span id="cereza-proceso-label" className="font-semibold">Cereza enviada a procesamiento</span>
-    <output aria-labelledby="cereza-proceso-label" className="mt-1 block text-xl font-bold">{processing===null?'Pendiente de calcular':fmt(processing)+' qq'}</output>
-    <p className="mt-1 text-sm">{processing===null?'Completa la entrada en cereza de todos los lotes, en quintales o con una equivalencia aprobada.':!v.lots.length&&(priorProcessing??0)>0?'Este es el valor del registro anterior. Agrega los lotes para confirmarlo.':'Cálculo automático: suma la cereza al inicio de cada lote. No incluye el peso de etapas posteriores ni el café tostado vendido.'}</p>
+    <span className="font-semibold">Cereza disponible para repartir en lotes</span>
+    <output className="mt-1 block text-xl font-bold">{processingBudget===null?'Completa la cosecha y los destinos de cereza':processingBudget<0?'Los destinos exceden la cosecha por '+fmt(-processingBudget)+' qq':fmt(processingBudget)+' qq'}</output>
+    <p className="text-sm">{processingBudget!==null&&processingBudget>=0?'Lo cosechado menos la cereza vendida, consumida, destinada a semilla o perdida antes de procesar. Si se procesó, reparte este saldo entre los lotes.':'Escribe 0 cuando confirmes que un destino no se usó.'}</p>
     {!v.lots.length&&(priorProcessing??0)>0&&<button type="button" className="secondary mt-2" onClick={()=>{setPreserveLegacyProcessing(false);setChanged(true);setIssue(null)}}>Confirmar que no se procesó cereza</button>}
    </div>
-   {destinos.map((k,i)=>k==='destino_procesamiento_qq'?null:ev(k,lblDest[i]+' (qq)','number'))}
-   <button type="button" className="secondary self-end" onClick={()=>evalPatch(Object.fromEntries(destinos.filter(k=>k!=='destino_procesamiento_qq'&&e[k]===null).map(k=>[k,0])))}>Confirmar los destinos vacíos como cero</button>
   </Section></div>
+  <div data-survey-field="lotes" tabIndex={-1}><LotsEditor v={v} eq={equivalencias} patch={vPatch} budget={processingBudget}/></div>
+  <div className="rounded-xl bg-emerald-50 p-3">
+   <span id="cereza-proceso-label" className="font-semibold">Cereza enviada a procesamiento</span>
+   <output aria-labelledby="cereza-proceso-label" className="mt-1 block text-xl font-bold">{processing===null?'Pendiente de calcular':fmt(processing)+' qq'}</output>
+   <p className="mt-1 text-sm">{processing===null?'Completa la entrada en cereza de todos los lotes en quintales o con una equivalencia aprobada.':!v.lots.length&&(priorProcessing??0)>0?'Este es el valor del registro anterior. Agrega los lotes para confirmarlo.':'Es la suma de la cereza que entró a los lotes, no el peso vendido ni el resultado del tostado.'}</p>
+   {processingBudget!==null&&processing!==null&&Math.abs(processing-processingBudget)>0.01&&<p className="mt-1 font-semibold text-amber-950">{mensajeCuadre(Math.round((processing-processingBudget)*1000000)/1000000)}</p>}
+  </div>
+  {v.lots.length>0&&<SalesEditor v={v} eq={equivalencias} patch={vPatch} processedOnly/>}
   <Section title="Mano de obra y transporte de cosecha">
    {(['mo_normal_familiar','mo_normal_contratada','mo_cosecha_familiar','mo_cosecha_contratada','jornales_familiares_sin_pago'] as const).map(k=><Field key={k} {...checks(k)} label={qs[k]??k} val={e[k]} kind="number" integer onChange={q=>evalPatch({[k]:q})}/>)}
    {cost('mo_pagada','Mano de obra pagada (B/.)')}{cost('cosecha','Costo de cosecha (B/.)')}
@@ -171,11 +187,16 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
    {ev('destino_pulpa','¿Qué hace con la pulpa?','select',['Compost','Aplicación en finca','Retiro','Otro','No aplica'])}
    {ev('destino_aguas_mieles','¿Cómo maneja las aguas mieles?','select',['Tratamiento','Reutilización','Descarga sin tratamiento','Otro','No aplica'])}
    {extra('metodo_secado','Método de secado','select',['Cama africana','Secador solar','Piso de cemento','Lona en tierra','No aplica'])}
-   {v.answers.metodo_secado&&v.answers.metodo_secado!=='No aplica'&&<>{extra('dias_secado_natural','Días de secado de la ruta natural','number')}{extra('dias_secado_despulpado','Días de secado de la ruta despulpada','number')}{extra('capacidad_secado_qq','Capacidad de secado (qq por tanda)','number')}{extra('capacidad_estado','Estado del café para esa capacidad','select',['Cereza','Pergamino'])}</>}
+   {v.answers.metodo_secado&&v.answers.metodo_secado!=='No aplica'&&<>
+    {hasNatural&&extra('dias_secado_natural','Días de secado de la ruta natural','number')}
+    {hasDepulped&&extra('dias_secado_despulpado','Días de secado de la ruta despulpada','number')}
+    {extra('capacidad_secado_qq','Capacidad del secador o área de secado (qq por tanda)','number')}
+    {extra('capacidad_estado','¿En qué estado entra el café al secado?','select',[['Cereza','Cereza entera (ruta natural)'],['Pergamino','Café despulpado: pergamino húmedo (código anterior)'],['Pergamino húmedo','Café despulpado: pergamino húmedo']].filter(o=>o[0]!=='Pergamino'||v.answers.capacidad_estado==='Pergamino').map(o=>[o[0]!,o[1]!] as const))}
+    <p className="sm:col-span-2 text-sm text-slate-700">La capacidad se mide al cargar el secador, antes de que el café pierda humedad.</p>
+   </>}
   </Section><div data-survey-field="costos" tabIndex={-1}><CostsEditor v={v} patch={vPatch}/></div></>,
   <><Section title="Canal y mercado">
-   {ev('canal_venta_principal','Canal principal de venta','select',['Intermediario','Directo','Asociación o cooperativa','Comercio','Otro','No vende'])}
-   {ev('mercado_actual','Mercado al que vende','select',['local','nacional','internacional',['no_comercializa','No comercializa']])}
+   <SalesChoices evaluation={e} onChange={evalPatch}/>
    {ev('cafe_comprado_terceros_qq','Café comprado a terceros (qq; no se suma a la cosecha propia)','number')}
    {ev('valor_autoconsumo_calculado','Valor estimado del autoconsumo (B/.; separado de las ventas)','number')}
    {ev('lleva_registros','¿Lleva registros de ingresos y gastos?','bool')}{ev('acceso_credito','¿Tiene acceso a crédito?','bool')}
@@ -183,10 +204,10 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   </Section><div data-survey-field="ventas" tabIndex={-1}><SalesEditor v={v} eq={equivalencias} patch={vPatch}/></div><Section title="Marca y registros">
    {ev('nombre_marca','Marca del café')}{ev('registro_mida','¿Está inscrito como productor en el SIGAP del MIDA?','select',registry.slice(0,3))}
    {extra('registro_agroindustrias','¿Cuenta con registro ante Agroindustrias del MIDA?','select',registry)}
-   {extra('registro_marca','¿Cuenta con registro de marca?','select',registry)}{ev('documentos_legales','Documentos legales','list')}
+   {extra('registro_marca','¿Cuenta con registro de marca?','select',registry)}<LegalDocumentChoices evaluation={e} onChange={evalPatch}/>
   </Section></>,
   <><Section title="Seguimiento y beneficios de BioRural">
-   {ev('eslabon_actual','Eslabón durante esta evaluación','select',ESLABONES.map(k=>[k,ESLABON_LABEL[k]] as const))}
+   <ActivityChoices evaluation={e} error={checks('eslabon_actual').error} onChange={evalPatch}/>
    {ev('traba_subir_eslabon','Principal traba para avanzar de eslabón','select',['Financiamiento','Infraestructura','Transporte','Capacitación','Formalización','Acceso a compradores','Ninguna','Otra'])}
    {ev('asistencia_tecnica_12m','¿Recibió asistencia en los últimos 12 meses?','bool')}{e.asistencia_tecnica_12m&&ev('instituciones_asistencia','Instituciones que dieron apoyo','list')}
    {ev('capacitaciones_requeridas','Capacitaciones que necesita','list')}
@@ -210,7 +231,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   <nav aria-label="Pasos de evaluación" className="my-4 grid grid-cols-2 gap-2 sm:grid-cols-4">{pasoNames.map((s,i)=><button className={(step===i?'button':'secondary')+' min-h-11 justify-center'} key={s} aria-current={step===i?'step':undefined} onClick={()=>move(i)}>{i+1}. {s}</button>)}</nav>
   {issue&&<p role="alert" tabIndex={-1} data-survey-message className="rounded-lg bg-red-50 p-3 font-semibold text-red-900">{issue.error}</p>}
   {section[step]}{error&&<p role="alert" className="rounded-lg bg-red-50 p-3 font-semibold text-red-900">{error}</p>}
-  {step===4&&<div aria-live="polite" className={'dark-glass harvest-validation sticky z-10 my-3 rounded-2xl p-3 '+(balance.balance&&balance.completo?'harvest-valid':'harvest-observed')}><strong>{balance.balance&&balance.completo?'Cereza cuadrada':'Cuadre de cereza pendiente'}</strong> · Distribuida {fmt(balance.n)} / {balance.total===null?'sin total':fmt(balance.total)} qq {balance.completo&&balance.diferencia!==null&&' · Diferencia '+fmt(balance.diferencia)+' qq'}<progress aria-label="Porcentaje distribuido" className="block w-full" max={100} value={balance.total&&balance.total>0?Math.max(0,Math.min(100,100*balance.n/balance.total)):balance.balance?100:0}/></div>}
+  {step===4&&<div aria-live="polite" className={'dark-glass harvest-validation sticky z-10 my-3 rounded-2xl p-3 '+(balance.balance&&balance.completo?'harvest-valid':'harvest-observed')}><strong>{balance.balance&&balance.completo?'Cereza cuadrada':'Cuadre de cereza pendiente'}</strong> · Distribuida {fmt(balance.n)} / {balance.total===null?'sin total':fmt(balance.total)} qq {balance.completo&&balance.diferencia!==null&&!balance.balance&&' · '+(balance.diferencia>0?'Sobran ':'Faltan ')+fmt(Math.abs(balance.diferencia))+' qq'}<progress aria-label="Porcentaje distribuido" className="block w-full" max={100} value={balance.total&&balance.total>0?Math.max(0,Math.min(100,100*balance.n/balance.total)):balance.balance?100:0}/></div>}
   <div className="mt-5 flex flex-wrap gap-2"><button className="secondary" disabled={step===0} onClick={()=>move(step-1)}>Anterior</button>{step<pasoNames.length-1&&<button className="secondary" onClick={next}>Siguiente</button>}<button className="secondary" disabled={saving} onClick={()=>void save('borrador')}><Save size={16}/> Guardar borrador</button><button className="button" disabled={saving} onClick={()=>void save('validado')}>Validar y guardar</button></div>
  </section>
 }
