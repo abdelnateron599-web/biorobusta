@@ -1,9 +1,10 @@
 import 'fake-indexeddb/auto'
 import {test,expect,vi} from 'vitest'
-const fixture=vi.hoisted(()=>({user:'owner',online:true,result:{error:null as null|{code:string;message:string}}, calls:[] as string[]}))
+const fixture=vi.hoisted(()=>({user:'owner',online:true,result:{error:null as null|{code:string;message:string}}, calls:[] as string[],uploads:[] as {bucket:string;path:string}[],payloads:[] as Record<string,unknown>[]}))
 vi.mock('./supabaseClient',()=>({db:()=>({
  auth:{getSession:async()=>({data:{session:{user:{id:fixture.user}}},error:null})},
- rpc:async(_name:string,p:{p_id:string})=>{fixture.calls.push(p.p_id);return fixture.result}
+ storage:{from:(bucket:string)=>({upload:async(path:string)=>{fixture.uploads.push({bucket,path});return {error:null}}})},
+ rpc:async(_name:string,p:{p_id:string;p_evaluacion:Record<string,unknown>})=>{fixture.calls.push(p.p_id);fixture.payloads.push(p.p_evaluacion);return fixture.result}
 })}))
 vi.stubGlobal('window',new EventTarget())
 vi.stubGlobal('navigator',{get onLine(){return fixture.online}})
@@ -45,4 +46,21 @@ test('un registro viejo con menos de 1 ha se detiene antes de escribir productor
  const row=(await getQueue('owner'))[0]!
  expect(row).toMatchObject({blocked:true,issue:{paso:1,field:'superficie_total_cafe_ha'}})
  expect(fixture.calls).toHaveLength(0);await removePending('owner',row.id)
+})
+
+test('sube ambos adjuntos privados al sincronizar y conserva los pendientes al guardar sin ellos',async()=>{
+ fixture.online=false;fixture.result={error:null};fixture.uploads.length=0;fixture.payloads.length=0
+ const record=nuevo();record.actualizarMaestro=false;record.evaluacion.grados_brix=17.8
+ const soil={id:crypto.randomUUID(),blob:new Blob(['soil'],{type:'application/pdf'}),name:'suelo.pdf'}
+ const res={id:crypto.randomUUID(),blob:new Blob(['residue'],{type:'image/jpeg'}),name:'residuos.jpg'}
+ await queueSurvey('owner',{...record,adjuntosAnalisis:{adjunto_analisis_suelo:soil,adjunto_evaluacion_residuos:res}})
+ await queueSurvey('owner',record);await sync('owner')
+ expect(fixture.uploads).toEqual([])
+ expect((await getQueue('owner'))[0]?.data).toMatchObject({kind:'survey',value:{adjuntosAnalisis:{adjunto_analisis_suelo:{name:'suelo.pdf'},adjunto_evaluacion_residuos:{name:'residuos.jpg'}}}})
+ fixture.online=true;await sync('owner')
+ const base='owner/'+record.evaluacion.id
+ const soilPath=base+'/adjunto_analisis_suelo/'+soil.id+'.pdf',resPath=base+'/adjunto_evaluacion_residuos/'+res.id+'.jpg'
+ expect(fixture.uploads).toEqual([{bucket:'biorural-analisis',path:soilPath},{bucket:'biorural-analisis',path:resPath}])
+ expect(fixture.payloads).toEqual([expect.objectContaining({adjunto_analisis_suelo:soilPath,adjunto_evaluacion_residuos:resPath,grados_brix:17.8})])
+ expect(await getQueue('owner')).toHaveLength(0)
 })

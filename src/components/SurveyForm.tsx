@@ -1,3 +1,5 @@
+import {AnalysisAttachment} from './AnalysisAttachment'
+import type {AnalysisSlot} from '../analysisEvidence'
 import {MAX_PLANTAS_POR_RANGO,RANGOS_SIEMBRA,conteoPlantas,resumenSiembras} from '../siembras'
 import {useLayoutEffect,useRef,useState} from 'react'
 import {ArrowLeft,ArrowRight,Check,ChevronDown,LocateFixed,Save} from 'lucide-react'
@@ -145,6 +147,9 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   try{await onSave(candidate,state==='borrador'?held:undefined)}catch(err){setError(err instanceof Error?err.message:'No se pudo guardar en el dispositivo.')}
   finally{setSaving(false)}
  }
+ const attachment=(slot:AnalysisSlot)=><AnalysisAttachment slot={slot} pending={x.adjuntosAnalisis?.[slot]} saved={e[slot]} online={online} onChange={file=>{
+  setChanged(true);set(old=>({...old,adjuntosAnalisis:{...old.adjuntosAnalisis,[slot]:file}}))
+ }}/>
  const section=[
   <><Section title="Identificación"><RecordCodeField prefix="PRO" label="Código del productor" value={p.codigo_productor} {...checks('codigo_productor')} onChange={q=>master('productor','codigo_productor',q)}/>{m('productor','nombre_completo','Nombre completo')}{m('productor','telefono','Teléfono')}{m('productor','correo','Correo electrónico')}{m('productor','edad',undefined,'number',true)}<Field {...checks('sexo')} label="Sexo (opcional)" kind="select" opts={Object.entries(SEXO_PRODUCTOR_LABEL)} val={p.sexo??null} hint="Registra solo lo que indique la persona. Puedes dejarlo en blanco." onChange={q=>master('productor','sexo',q)}/><Field label="Nivel más alto de estudios alcanzado" kind="select" opts={estudios} val={p.nivel_estudios??null} onChange={q=>master('productor','nivel_estudios',q)}/>{m('productor','anios_cultivando_robusta',undefined,'number',true)}{m('productor','pertenece_organizacion','¿Pertenece a una organización?','bool')}{p.pertenece_organizacion&&m('productor','organizacion_nombre','Nombre de la organización')}{m('productor','dependientes_economicos',undefined,'number',true)}{ev('fecha_levantamiento','Fecha de levantamiento','date')}</Section>
    <Section title="Territorio"><div className="sm:col-span-2" data-survey-field="territorio" tabIndex={-1}>
@@ -197,11 +202,15 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
    {cost('insumos','Otros insumos de finca (B/.)')}{cost('fertilizantes','Abonos y fertilizantes (B/.)')}{cost('control_plagas','Control de plagas y enfermedades (B/.)')}
   </Section>,
   <><Section title="Manejo agronómico y ambiental">
-   <Field {...checks('analisis_suelo_12m')} label="¿Realizó un análisis de suelo en los últimos 12 meses?" kind="select"
+   <div className="min-w-0 space-y-2"><Field {...checks('analisis_suelo_12m')} label="¿Realizó un análisis de suelo en los últimos 12 meses?" kind="select"
     opts={[[ 'si','Sí, en los últimos 12 meses'],['no','No en los últimos 12 meses'],['nunca','Nunca ha hecho análisis de suelo']]}
     val={e.analisis_suelo_12m===true?'si':e.analisis_suelo_12m===false&&e.analisis_suelo_nunca===true?'nunca':e.analisis_suelo_12m===false?'no':null}
     onChange={q=>evalPatch({analisis_suelo_12m:q===null?null:q==='si',analisis_suelo_nunca:q==='nunca'?true:null})}/>
-   {ev('tiene_evaluacion_residuos','¿Tiene evaluación de residuos?','bool')}
+   {attachment('adjunto_analisis_suelo')}</div>
+   <div className="min-w-0 space-y-2">{ev('tiene_evaluacion_residuos','¿Tiene evaluación de residuos?','bool')}
+   {attachment('adjunto_evaluacion_residuos')}</div>
+   <Field {...checks('grados_brix')} label="Evaluación de grados Brix (°Bx)" kind="number" min={0} max={100} val={e.grados_brix??null}
+    hint="De 0 a 100 °Bx. Admite decimales. Déjalo en blanco si no se midió." onChange={q=>evalPatch({grados_brix:q as number|null})}/>
    {ev('rango_sombra','Rango de sombra','select',['0%','1-25%','26-50%','51-75%','76-100%',['no_sabe','No sabe']])}
    {ev('especies_sombra','Especies de sombra','list')}{ev('plagas_principales','Principales plagas','list')}{ev('enfermedades_principales','Principales enfermedades','list')}
    <Choices label="Prácticas de conservación de la finca" val={e.conservacion_finca??[]} options={['Barreras vivas','Barreras muertas','Curvas de nivel','Coberturas','Terrazas']} onChange={q=>evalPatch({conservacion_finca:q})}/>

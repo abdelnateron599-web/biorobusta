@@ -91,3 +91,5 @@ Aplica [plantas-renovadas.sql](plantas-renovadas.sql) después de `sexo-producto
 Aplica [analisis-suelo.sql](analisis-suelo.sql) después de `plantas-renovadas.sql` y antes de publicar el formulario. «Nunca» es una respuesta explícita y no cambia los «No» ni los campos vacíos anteriores.
 
 Aplica [evaluacion-residuos.sql](evaluacion-residuos.sql) después de `analisis-suelo.sql` y antes de publicar la pregunta de evaluación de residuos. El campo es opcional y no altera las respuestas anteriores.
+
+Aplica [adjuntos-brix.sql](adjuntos-brix.sql) después de `evaluacion-residuos.sql` y antes de publicar. Los dos adjuntos de análisis se guardan en un depósito privado separado; admiten JPG, PNG, WebP o PDF de hasta 5 MB y se sincronizan con el registro al volver la conexión. Grados Brix es opcional, por evaluación, y admite decimales de 0 a 100 °Bx.
