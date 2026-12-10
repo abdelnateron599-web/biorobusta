@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react'
 import {db} from '../supabaseClient'
 import {Choices,Field,Section} from './SurveyControls'
 
-const illnesses=['Diabetes','Hipertensión','Cáncer','Ninguna','Prefiere no responder']
+const illnesses=['Diabetes','Hipertensión','Cáncer','Otros','Ninguna','Prefiere no responder']
 /** This subform is independent: never passed to Expediente, IndexedDB or dashboard. */
 export function HealthSurvey({evaluationId,eligible}:{evaluationId:string;eligible:boolean}){
  const [ready,setReady]=useState(false),[opened,open]=useState(false),[consent,setConsent]=useState(false)
@@ -27,8 +27,8 @@ export function HealthSurvey({evaluationId,eligible}:{evaluationId:string;eligib
  return <Section title="Salud voluntaria · registro reservado">
   {!opened?<button type="button" className="secondary" onClick={()=>open(true)}>Registrar respuestas voluntarias</button>:<>
   <label className="sm:col-span-2 flex items-start gap-3"><input type="checkbox" className="mt-1 size-4" checked={consent} onChange={evt=>{setConsent(evt.target.checked);if(!evt.target.checked){setLast(null);setHealth([])}}}/> Confirmo que la persona autorizó expresamente estas respuestas luego de recibir el aviso de privacidad de ACARO. Puede omitirlas o solicitar su retiro.</label>
-  {consent&&<><Field label="¿Cuándo recibió atención médica por última vez?" val={last} kind="select" opts={['Hace un año','Hace más de un año']} onChange={q=>setLast(q as string|null)}/>
-  <Choices label="¿Sufre de alguna de estas enfermedades?" options={illnesses} val={health} onChange={q=>{const recent=q.at(-1);setHealth(recent==='Ninguna'||recent==='Prefiere no responder'?[recent]:q.filter(x=>x!=='Ninguna'&&x!=='Prefiere no responder'))}}/>
+  {consent&&<><Field label="¿Cuándo fue la última vez que asistió a un control de salud?" val={last} kind="select" opts={['Hace menos de un año','Hace más de un año']} onChange={q=>setLast(q as string|null)}/>
+  <Choices label="¿Sufre de alguna enfermedad?" options={illnesses} val={health} onChange={q=>{const recent=q.at(-1);setHealth(recent==='Ninguna'||recent==='Prefiere no responder'?[recent]:q.filter(x=>x!=='Ninguna'&&x!=='Prefiere no responder'))}}/>
   <button type="button" className="secondary" disabled={busy||(!last&&!health.length)} onClick={()=>void save()}>Guardar solo respuestas de salud</button></>}
   <button type="button" className="secondary" disabled={busy} onClick={()=>{if(window.confirm('¿Retirar las respuestas de salud guardadas en este corte?'))void save(true)}}>Retirar respuestas de salud</button></>}
   {notice&&<p className="sm:col-span-2" role="status">{notice}</p>}

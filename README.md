@@ -65,7 +65,7 @@ Antes de publicar esta rama, aplica [encuesta-v2.sql](encuesta-v2.sql) **en un S
 
 ### Primera validación de campo
 
-Tras aplicar `encuesta-v2.sql`, ejecuta `validacion-campo.sql` antes de publicar
+Tras aplicar `encuesta-v2.sql`, ejecuta `validacion-campo.sql` y luego `perfil-productor.sql` antes de publicar
 la versión con horarios estructurados, canales/mercados/eslabones múltiples y
 costos totales de operación. La migración amplía únicamente los campos admitidos
 y no reescribe registros existentes. Si se reaplica la migración v2 original,

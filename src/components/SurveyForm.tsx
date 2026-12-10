@@ -1,6 +1,6 @@
 import {useLayoutEffect,useRef,useState} from 'react'
 import {ArrowLeft,ArrowRight,Check,ChevronDown,LocateFixed,Save} from 'lucide-react'
-import {type Equivalencia,type Estado,type Evaluacion,type Expediente,type Territorio,type Rol} from '../types'
+import {type Equivalencia,type Estado,type Evaluacion,type NivelEstudios,type Expediente,type Territorio,type Rol} from '../types'
 import {cerezaDisponible,cuadre,destinos,destinosSinProceso,mensajeCuadre,validar,validarSuperficies,type SurveyIssue} from '../validation'
 import {Choices,CostsEditor,Field,LotsEditor,SalesEditor,Section,type Option,type Value} from './SurveyControls'
 import {ActivityChoices,ConnectionChoices,LegalDocumentChoices,SalesChoices} from './SurveyFieldChoices'
@@ -13,6 +13,7 @@ const u=(xs:string[])=>[...new Set(xs)].sort((a,b)=>a.localeCompare(b,'es'))
 const lblDest=['Venta directa de cereza','Cereza enviada a procesamiento','Consumo del hogar','Semilla y otros','Pérdidas de cereza antes de procesar']
 const skills=['Sí','No','Con ayuda']
 const registry:Option[]=[['si','Sí'],['no','No'],['en_tramite','En trámite'],['no_aplica','No aplica']]
+const estudios:[NivelEstudios,string][]=[['sin_estudios','Sin estudios'],['primaria','Primaria'],['premedia','Premedia'],['secundaria','Secundaria'],['universitario','Universitario'],['maestria','Maestría'],['doctorado','Doctorado']]
 const qs:Record<string,string>={
  edad:'Edad (años)',anios_cultivando_robusta:'Años cultivando robusta',dependientes_economicos:'Personas que dependen del café',superficie_total_finca_ha:'Superficie total de la finca (ha)',superficie_total_cafe_ha:'Superficie total de café (ha)',distancia_hileras_m:'Distancia entre hileras (m)',distancia_plantas_m:'Distancia entre plantas (m)',
  mo_normal_familiar:'Normal · familiar',mo_normal_contratada:'Normal · contratada',mo_cosecha_familiar:'Cosecha · familiar',mo_cosecha_contratada:'Cosecha · contratada',jornales_familiares_sin_pago:'Jornales familiares sin pago',
@@ -109,7 +110,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   finally{setSaving(false)}
  }
  const section=[
-  <><Section title="Identificación">{m('productor','codigo_productor','Código del productor')}{m('productor','nombre_completo','Nombre completo')}{m('productor','telefono','Teléfono')}{m('productor','correo','Correo electrónico')}{m('productor','edad',undefined,'number',true)}{m('productor','anios_cultivando_robusta',undefined,'number',true)}{m('productor','pertenece_organizacion','¿Pertenece a una organización?','bool')}{p.pertenece_organizacion&&m('productor','organizacion_nombre','Nombre de la organización')}{m('productor','dependientes_economicos',undefined,'number',true)}{ev('fecha_levantamiento','Fecha de levantamiento','date')}</Section>
+  <><Section title="Identificación">{m('productor','codigo_productor','Código del productor')}{m('productor','nombre_completo','Nombre completo')}{m('productor','telefono','Teléfono')}{m('productor','correo','Correo electrónico')}{m('productor','edad',undefined,'number',true)}<Field label="Nivel más alto de estudios alcanzado" kind="select" opts={estudios} val={p.nivel_estudios??null} onChange={q=>master('productor','nivel_estudios',q)}/>{m('productor','anios_cultivando_robusta',undefined,'number',true)}{m('productor','pertenece_organizacion','¿Pertenece a una organización?','bool')}{p.pertenece_organizacion&&m('productor','organizacion_nombre','Nombre de la organización')}{m('productor','dependientes_economicos',undefined,'number',true)}{ev('fecha_levantamiento','Fecha de levantamiento','date')}</Section>
    <Section title="Territorio"><div className="sm:col-span-2" data-survey-field="territorio" tabIndex={-1}>
     {districtOptions.length===0?<div className="rounded-xl bg-amber-50 p-3 text-amber-950">
       <strong>{catalogReady?'Catálogo territorial sin opciones':'Catálogo territorial aún no disponible'}</strong>
@@ -206,6 +207,9 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
    {ev('nombre_marca','Marca del café')}{ev('registro_mida','¿Está inscrito como productor en el SIGAP del MIDA?','select',registry.slice(0,3))}
    {extra('registro_agroindustrias','¿Cuenta con registro ante Agroindustrias del MIDA?','select',registry)}
    {extra('registro_marca','¿Cuenta con registro de marca?','select',registry)}<LegalDocumentChoices evaluation={e} onChange={evalPatch}/>
+  </Section><Section title="Carnés para la actividad">
+   {extra('carne_blanco','¿Tiene carné de buena salud (blanco)?','bool')}
+   {extra('carne_verde','¿Tiene carné de manipulador de alimentos (verde)?','bool')}
   </Section></>,
   <><Section title="Seguimiento y beneficios de BioRural">
    <ActivityChoices evaluation={e} error={checks('eslabon_actual').error} onChange={evalPatch}/>
