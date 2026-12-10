@@ -1,10 +1,12 @@
 import {validarSuperficies,type SurveyIssue} from './validation'
+import {getReviewFields,sameSurveyValue,stageConflictReview,type ReviewChoice,type ReviewField,type SurveyRemote} from './conflictReview'
 import {openDB,type DBSchema} from 'idb'
 import {db} from './supabaseClient'
 import {type Bitacora,type DatosProyecto,type Equivalencia,type Eslabon,type Evaluacion,type Expediente,type Parcela,type Productor,type ResumenPublico,type Rol,type Territorio} from './types'
 
 interface Evidence{parcelaId:string;eslabon:Eslabon;observacion:string;foto:Blob;extension:string}
-type Task={id:string;uid:string;created:number;error?:string;blocked?:boolean;issue?:SurveyIssue;data:({kind:'survey';value:Expediente}|{kind:'chain';value:Evidence})}
+export type Task={id:string;uid:string;created:number;version?:string;error?:string;errorCode?:string;blocked?:boolean;issue?:SurveyIssue;data:({kind:'survey';value:Expediente}|{kind:'chain';value:Evidence})}
+export type ConflictReview={task:Task;remote:SurveyRemote;fields:ReviewField[]}
 interface FieldDB extends DBSchema{
  queue:{key:string;value:Task;indexes:{uid:string}}
  cache:{key:string;value:DatosProyecto}
@@ -46,10 +48,15 @@ export async function fetchData(uid:string){
 export async function fetchPublic(){
  const r=await db().rpc('resumen_publico');if(r.error)throw r.error;return r.data as ResumenPublico
 }
-export async function queueSurvey(uid:string,entry:Expediente,held?:SurveyIssue){
- const local=await field()
- const id=uid+':survey:'+entry.evaluacion.id,previous=await local.get('queue',id)
- await local.put('queue',{id,uid,created:previous?.created??Date.now(),...(held?{error:held.error,blocked:true,issue:held}:{}),data:{kind:'survey',value:structuredClone({...entry,...(previous?.data.kind==='survey'&&previous.data.value.fotoRegistro&&entry.fotoRegistro===undefined?{fotoRegistro:previous.data.value.fotoRegistro}:{}),actualizarMaestro:entry.actualizarMaestro||(previous?.data.kind==='survey'&&previous.data.value.actualizarMaestro)})}})
+export async function queueSurvey(uid:string,entry:Expediente,held?:SurveyIssue,expected?:Task){
+ const local=await field(),tx=local.transaction('queue','readwrite')
+ const id=uid+':survey:'+entry.evaluacion.id,previous=await tx.store.get(id)
+ if(expected&&!sameTask(previous,expected)){
+  await tx.done
+  throw Error('La copia local cambió mientras estaba abierta. No se reemplazó. Vuelve al tablero y revisa la versión más reciente.')
+ }
+ await tx.store.put({id,uid,version:crypto.randomUUID(),created:previous?.created??Date.now(),...(held?{error:held.error,blocked:true,issue:held}:{}),data:{kind:'survey',value:structuredClone({...entry,...(previous?.data.kind==='survey'&&previous.data.value.fotoRegistro&&entry.fotoRegistro===undefined?{fotoRegistro:previous.data.value.fotoRegistro}:{}),actualizarMaestro:entry.actualizarMaestro||(previous?.data.kind==='survey'&&previous.data.value.actualizarMaestro)})}})
+ await tx.done
  report()
 }
 export async function queueEvidence(uid:string,value:Evidence){
@@ -61,30 +68,78 @@ export async function queueEvidence(uid:string,value:Evidence){
 function strip<T extends object>(value:T,...keys:string[]):Record<string,unknown>{
  return Object.fromEntries(Object.entries(value).filter(([key])=>!keys.includes(key)))
 }
-function normalized(v:unknown):unknown{
- if(Array.isArray(v))return v.map(normalized)
- if(v!==null&&typeof v==='object')return Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b)).map(([k,value])=>[k,normalized(value)]))
- return v
+function sameTask(a:Task|undefined,b:Task){
+ return !!a&&a.id===b.id&&a.uid===b.uid&&(a.version||b.version?a.version===b.version:sameSurveyValue(a,b))
 }
-const equal=(a:unknown,b:unknown)=>JSON.stringify(normalized(a))===JSON.stringify(normalized(b))
-async function writeMaster(table:string,value:Productor|Parcela){
+export function canReviewConflict(task:Task){
+ return task.data.kind==='survey'&&task.blocked===true&&(
+  task.errorCode==='40001'||task.errorCode==='23505'||
+  /expediente cambió|actualizó el expediente|evaluación cambió|revisión anterior|duplicate key value violates unique constraint|ya está registrado en otro expediente/i.test(task.error??'')
+ )
+}
+async function one<T>(table:string,keys:Record<string,string>){
+ let query=db().from(table).select('*')
+ for(const [key,value] of Object.entries(keys))query=query.eq(key,value)
+ const res=await query.maybeSingle()
+ if(res.error)throw res.error
+ return res.data as T|null
+}
+export async function readConflictReview(uid:string,id:string):Promise<ConflictReview>{
+ if(!navigator.onLine)throw Error('Conéctate a internet para consultar la versión actual. Tu copia local se conserva.')
+ const local=await field(),task=await local.get('queue',id)
+ if(!task||task.uid!==uid||task.data.kind!=='survey'||!canReviewConflict(task))
+  throw Error('La copia pendiente cambió o no está disponible. Actualiza el tablero.')
+ const session=await db().auth.getSession()
+ if(session.error||session.data.session?.user.id!==uid||!await getRole(uid))
+  throw Error('Inicia sesión con una cuenta autorizada para revisar este expediente.')
+ const x=task.data.value,p=x.productor,h=x.parcela,e=x.evaluacion
+ const [productor,parcela,evaluacion,producerCode,parcelCode,parcelOwner,evalKey]=await Promise.all([
+  one<Productor>('productores',{id:p.id}),one<Parcela>('parcelas_biorural',{id:h.id}),one<Evaluacion>('evaluaciones_parcela',{id:e.id}),
+  one<Productor>('productores',{codigo_productor:p.codigo_productor}),one<Parcela>('parcelas_biorural',{codigo_parcela:h.codigo_parcela}),
+  one<Parcela>('parcelas_biorural',{productor_id:p.id}),
+  one<Evaluacion>('evaluaciones_parcela',{parcela_id:h.id,tipo_evaluacion:e.tipo_evaluacion}),
+ ])
+ if((producerCode&&producerCode.id!==p.id)||(parcelCode&&parcelCode.id!==h.id)||(parcelOwner&&parcelOwner.id!==h.id)||(evalKey&&evalKey.id!==e.id))
+  throw Error('El código o el corte de evaluación ya está registrado en otro expediente. No se van a unir los registros automáticamente. Tu copia local sigue guardada; revisa el código con coordinación.')
+ if(![productor,parcela,evaluacion].some(Boolean))
+  throw Error('No se encontró la versión actual de este expediente. Tu copia local sigue guardada.')
+ if(!sameTask(await local.get('queue',id),task))throw Error('La copia cambió mientras se consultaba. Vuelve a abrir la revisión.')
+ const remote:SurveyRemote={productor,parcela,evaluacion}
+ return {task,remote,fields:getReviewFields(x,remote)}
+}
+export async function prepareReviewedSurvey(uid:string,review:ConflictReview,choices:Record<string,ReviewChoice>){
+ const current=await readConflictReview(uid,review.task.id)
+ if(!sameTask(current.task,review.task)||!sameSurveyValue(current.remote,review.remote))
+  throw Error('La versión actual o la copia local cambió durante la revisión. Cierra y vuelve a comparar; no se ha enviado nada.')
+ if(current.task.data.kind!=='survey')throw Error('La copia ya no está disponible.')
+ return stageConflictReview(current.task.data.value,current.remote,choices)
+}
+async function prepareMaster(table:string,value:Productor|Parcela){
  const payload=strip(value,'id','created_at','updated_at','plantas_productivas_total','eslabon_actual')
- const found=await db().from(table).select('*').eq('id',value.id).maybeSingle()
- if(found.error)throw found.error
- if(!found.data){
-  const create=await db().from(table).insert({id:value.id,...payload})
-  if(create.error)throw create.error;return
+ const found=await one<Productor|Parcela>(table,{id:value.id})
+ const label=table==='productores'?'los datos del productor':'los datos de la finca'
+ if(!found){
+  if(value.updated_at)throw failure('No se encontró el expediente para actualizar '+label+'. Revisa la versión actual.')
+  return async()=>{const create=await db().from(table).insert({id:value.id,...payload});if(create.error)throw create.error}
  }
- if(Object.keys(payload).every(k=>equal(found.data[k],payload[k])))return
- if(!value.updated_at||found.data.updated_at!==value.updated_at)throw failure('El expediente cambió en otro dispositivo. Abre la versión actual y revisa las diferencias.')
- const update=await db().from(table).update(payload).eq('id',value.id).eq('updated_at',value.updated_at).select('id')
- if(update.error)throw update.error
- if(!update.data.length)throw failure('Otro usuario actualizó el expediente mientras se guardaba.')
+ const remote=found as unknown as Record<string,unknown>
+ if(Object.keys(payload).every(k=>sameSurveyValue(remote[k],payload[k])))return async()=>{}
+ if(!value.updated_at||found.updated_at!==value.updated_at)
+  throw failure('Hay diferencias en '+label+' con la versión actual. Revisa ambas copias antes de enviar.')
+ return async()=>{
+  const update=await db().from(table).update(payload).eq('id',value.id).eq('updated_at',value.updated_at).select('id')
+  if(update.error)throw update.error
+  if(!update.data.length)throw failure('Otro usuario actualizó el expediente mientras se guardaba.')
+ }
 }
 async function pushTask(task:Task){
  if(task.data.kind==='survey'){
   const {productor,parcela,evaluacion,actualizarMaestro,fotoRegistro}=task.data.value
-  if(actualizarMaestro){await writeMaster('productores',productor);await writeMaster('parcelas_biorural',parcela)}
+  if(actualizarMaestro){
+   // Check both canonical versions before changing either one. Updates also check the version at the write itself.
+   const [writeProducer,writePlot]=await Promise.all([prepareMaster('productores',productor),prepareMaster('parcelas_biorural',parcela)])
+   await writeProducer();await writePlot()
+  }
   const payload=strip(evaluacion,'id','revision','updated_at','actualizado_por','factor_a_quintales','created_at','solicitud_hash','cosecha_normalizada_qq')
   if(fotoRegistro){
    const {blob,id}=fotoRegistro
@@ -126,11 +181,13 @@ export async function sync(uid:string){
       if(issue)throw Object.assign(failure(issue.error,'23514'),{issue})
      }
      await pushTask(item)
-     const current=await local.get('queue',item.id)
-     if(current?.created===item.created&&equal(current.data,item.data))await local.delete('queue',item.id)
+     const tx=local.transaction('queue','readwrite')
+     if(sameTask(await tx.store.get(item.id),item))await tx.store.delete(item.id)
+     await tx.done
     }catch(e){
-     const current=await local.get('queue',item.id)
-     if(current?.created===item.created&&equal(current.data,item.data))await local.put('queue',{...item,error:errorText(e),blocked:blocked(e),...(e&&typeof e==='object'&&'issue' in e?{issue:e.issue as SurveyIssue}:{})})
+     const tx=local.transaction('queue','readwrite'),errorCode=code(e)
+     if(sameTask(await tx.store.get(item.id),item))await tx.store.put({...item,error:item.data.kind==='survey'&&errorCode==='23505'?'El código o el corte ya está registrado en otro expediente. Revisa la versión actual.':errorText(e),errorCode,blocked:blocked(e),...(e&&typeof e==='object'&&'issue' in e?{issue:e.issue as SurveyIssue}:{})})
+     await tx.done
      if(!blocked(e))break
     }
    }

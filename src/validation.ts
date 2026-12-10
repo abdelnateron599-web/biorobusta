@@ -7,6 +7,15 @@ export function cuadre(e:Evaluacion){
  const diferencia=total===null?null:Math.round((n-total)*1000000)/1000000
  return {total,n,diferencia,completo:destinos.every(k=>e[k]!==null),balance:diferencia!==null&&Math.abs(diferencia)<=0.01}
 }
+const numberLabel=(x:number)=>new Intl.NumberFormat('es-PA',{maximumFractionDigits:4}).format(x)
+export const destinosSinProceso=destinos.filter(k=>k!=='destino_procesamiento_qq')
+export function cerezaDisponible(e:Evaluacion){
+ if(e.cosecha_cereza_qq===null||!Number.isFinite(e.cosecha_cereza_qq)||e.cosecha_cereza_qq<0||destinosSinProceso.some(k=>e[k]===null||!Number.isFinite(e[k])||e[k]!<0))return null
+ return Math.round((e.cosecha_cereza_qq-destinosSinProceso.reduce((sum,k)=>sum+e[k]!,0))*1000000)/1000000
+}
+export function mensajeCuadre(n:number){
+ return n>0?'Asignaste '+numberLabel(n)+' qq de cereza de más. Revisa la entrada de los lotes o los otros destinos de cereza.':'Faltan '+numberLabel(-n)+' qq de cereza por asignar. Revisa los destinos o agrégalos a un lote si se procesaron.'
+}
 export function aplicarConversion(e:Evaluacion,catalogo:Equivalencia[]){
  const {unidad_original:u,cantidad_original:c,tipo_cafe_original:t}=e
  if(u===null||c===null||t===null)return e
@@ -50,6 +59,9 @@ export function validar(x:Expediente,catalogo:Equivalencia[],onlyStep?:number):S
   if(p.organizacion_nombre&&p.organizacion_nombre.length>220)return issue(0,'organizacion_nombre','El nombre de la organización admite hasta 220 caracteres.')
   const horas=p.tecnologia_v2?.horas
   if(typeof horas==='number'&&outside(horas,0,24))return issue(0,'horas','Las horas de conexión deben quedar entre 0 y 24.')
+  const t=p.tecnologia_v2,respondeConexion=t?.conexion==='Sí'||t?.conexion==='Intermitente'
+  if(final&&respondeConexion&&t?.horario_tipo==='otro'&&!(typeof t.horario==='string'&&t.horario.trim()))return issue(0,'horario','Indica el horario si seleccionaste «Otro horario».')
+  if(final&&respondeConexion&&t?.horas_rango==='otra'&&typeof horas!=='number')return issue(0,'horas','Indica el estimado de horas si seleccionaste «Otra».')
   if(final&&!p.territorio_id)return issue(0,'territorio','Selecciona el distrito, corregimiento, comunidad y lugar poblado del catálogo.')
   if(final&&!e.fecha_levantamiento)return issue(0,'fecha_levantamiento','Indica la fecha de levantamiento.')
  }
@@ -79,7 +91,7 @@ export function validar(x:Expediente,catalogo:Equivalencia[],onlyStep?:number):S
    if(e.cosecha_cereza_qq===null)return issue(4,'cosecha_cereza_qq','Indica la cosecha propia de cereza en quintales o usa una unidad con equivalencia aprobada.')
    const faltante=destinos.find(k=>e[k]===null)
    if(faltante)return issue(4,faltante,'Completa este destino. Si no aplica, escribe 0.')
-   if(!cuadre(e).balance)return issue(4,'destinos','Los destinos deben sumar la cosecha propia en cereza, con una diferencia máxima de 0.01 qq.')
+   if(!cuadre(e).balance)return issue(4,'destinos',mensajeCuadre(cuadre(e).diferencia??0))
   }
  }
  if(check(6)&&(outside(e.cafe_comprado_terceros_qq,0,999999999.999999)||outside(e.valor_autoconsumo_calculado,0,999999999.9949)))return issue(6,outside(e.cafe_comprado_terceros_qq,0,999999999.999999)?'cafe_comprado_terceros_qq':'valor_autoconsumo_calculado','Revisa la cantidad: debe ser un número no negativo y menor a mil millones.')

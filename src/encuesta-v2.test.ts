@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest'
-import {blankWeight,cherryForProcessing,emptyV2,money,normalizedQQ,saleTotal,saveFactors,stageState,stageTotal,summarize,validateV2,type SurveyV2,type Weight} from './surveyV2'
-import {nuevo,validar} from './validation'
+import {availableCherryForLot,blankWeight,cherryForProcessing,emptyV2,lastProcessedStage,money,normalizedQQ,operationTotal,saleTotal,saveFactors,stageState,stageTotal,summarize,validateV2,type SurveyV2,type Weight} from './surveyV2'
+import {cerezaDisponible,mensajeCuadre,nuevo,validar} from './validation'
 const weight=(amount:number):Weight=>({...blankWeight(),amount})
 const data=():SurveyV2=>({ ...emptyV2(),lots:[
  {id:'n',code:'N-01',route:'natural',weights:{entrada:weight(10),secado:weight(7),pilado:weight(5),tostado:{...blankWeight(),status:'no_aplica'}}},
@@ -92,4 +92,27 @@ it('suma entradas de ambas rutas, sin confundir una entrada desconocida con cero
  expect(summarize(f.evaluacion,emptyV2(),[]).destino_procesamiento_qq).toBe(0)
  f.evaluacion.destino_procesamiento_qq=14
  expect(summarize(f.evaluacion,emptyV2(),[]).destino_procesamiento_qq).toBe(14)
+})
+
+it('en 150 qq cosechados, 2 de consumo y 5 de pérdida antes de procesar dejan 143 qq para lotes',()=>{
+ const f=nuevo()
+ Object.assign(f.evaluacion,{cosecha_cereza_qq:150,destino_venta_cereza_qq:0,destino_consumo_hogar_qq:2,destino_semilla_otros_qq:0,destino_perdidas_qq:5})
+ expect(cerezaDisponible(f.evaluacion)).toBe(143)
+ expect(mensajeCuadre(7)).toContain('7 qq de cereza de más')
+ expect(mensajeCuadre(-143)).toContain('Faltan 143')
+ const v=data()
+ expect(availableCherryForLot(v,'n',143,[])).toBe(139)
+ v.lots[1]!.weights.entrada={...weight(4),unit:'Lata'}
+ expect(availableCherryForLot(v,'n',143,[])).toBeNull()
+ f.evaluacion.destino_venta_cereza_qq=null
+ expect(cerezaDisponible(f.evaluacion)).toBeNull()
+})
+it('B/.180 de secado se conserva exacto como costo total; no se multiplica por 143 qq',()=>{
+ const v=data()
+ v.costs=[{id:'t',lotId:'n',operation:'Secado',state:'cereza',qq:143,rate:null,total:180}]
+ expect(operationTotal(v.costs[0]!)).toBe(180)
+ expect(validateV2(v,true,14,0,[])).toBeNull()
+ expect(summarize(nuevo().evaluacion,v,[]).costo_monetario_total).toBe(180)
+ expect(lastProcessedStage(v.lots[0]!)).toBe('pilado')
+ expect(lastProcessedStage(v.lots[1]!)).toBe('tostado')
 })

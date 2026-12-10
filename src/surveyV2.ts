@@ -13,9 +13,9 @@ export type Outlet=typeof outlets[number]
 export type Movement={id:string;lotId:string;stage:Stage;outlet:Outlet;weight:Weight;destination:string;price:number|null}
 export const operations=['Secado','Despulpado','Pilado','Tostado','Empaque','Transporte final'] as const
 export type Operation=typeof operations[number]
-export type Cost={id:string;lotId:string;operation:Operation;state:StageState;qq:number|null;rate:number|null}
+export type Cost={id:string;lotId:string;operation:Operation;state:StageState;qq:number|null;rate:number|null;total?:number|null}
 export type Answer=string|string[]|number|boolean|null
-export type Technology=Partial<Record<'dispositivos'|'conexion'|'horario'|'horas'|'reuniones'|'plataformas'|'encuestas'|'qr'|'mensajes'|'llamadas'|'videollamadas',Answer>>
+export type Technology=Partial<Record<'dispositivos'|'conexion'|'horario'|'horario_tipo'|'horas'|'horas_rango'|'reuniones'|'plataformas'|'encuestas'|'qr'|'mensajes'|'llamadas'|'videollamadas',Answer>>
 export type SurveyV2={answers:Record<string,Answer>;lots:Lot[];movements:Movement[];costs:Cost[]}
 export const emptyV2=():SurveyV2=>({answers:{},lots:[],movements:[],costs:[]})
 export const STAGE_LABEL:Record<Stage,string>={entrada:'Cereza de entrada',despulpado:'Salida de despulpado',secado:'Salida de secado',pilado:'Salida de pilado',tostado:'Salida de tostado'}
@@ -36,7 +36,18 @@ export function normalizedQQ(w:Weight|undefined,state:StageState,eq:Equivalencia
  return f!==null&&Number.isFinite(f)&&f>0?round(w.amount*f,6):null
 }
 export const money=(quantity:number|null,price:number|null)=>quantity===null||price===null?null:round(quantity*price)
+export const operationTotal=(c:Cost)=>'total' in c?(c.total==null?null:round(c.total)):money(c.qq,c.rate)
 export const sumKnown=(ns:(number|null)[])=>ns.some(n=>n!==null)?round(ns.reduce<number>((sum,n)=>sum+(n??0),0),6):null
+export function lastProcessedStage(lot:Lot):Stage{
+ return [...applicableStages(lot.route)].reverse().find(s=>s!=='entrada'&&lot.weights[s]?.status==='medido'&&lot.weights[s]?.amount!=null)??'secado'
+}
+export function availableCherryForLot(v:SurveyV2,lotId:string,processingBudget:number|null,eq:Equivalencia[]):number|null{
+ if(processingBudget===null||!Number.isFinite(processingBudget)||processingBudget<0)return null
+ const others=v.lots.filter(l=>l.id!==lotId).map(l=>normalizedQQ(l.weights.entrada,'cereza',eq))
+ if(others.some(x=>x===null||!validNumber(x)))return null
+ const remaining=round(processingBudget-(sumKnown(others)??0),6)
+ return remaining>=0?remaining:null
+}
 export const lookupLot=(v:SurveyV2,id:string)=>v.lots.find(l=>l.id===id)
 export function stageTotal(v:SurveyV2,route:Route|undefined,stage:Stage,eq:Equivalencia[]){
  const rows=v.lots.filter(l=>(!route||l.route===route)&&applicableStages(l.route).includes(stage))
@@ -63,11 +74,11 @@ export function saveFactors(v:SurveyV2,eq:Equivalencia[]):SurveyV2{
 export function summarize(e:Evaluacion,v:SurveyV2,eq:Equivalencia[]):Evaluacion{
  const costs={...e.costos_desglose}
  if(v.costs.length){
-  costs.procesamiento_secado=sumKnown(v.costs.filter(c=>c.operation!=='Empaque'&&c.operation!=='Transporte final').map(c=>money(c.qq,c.rate)))
-  costs.empaque=sumKnown(v.costs.filter(c=>c.operation==='Empaque').map(c=>money(c.qq,c.rate)))
+  costs.procesamiento_secado=sumKnown(v.costs.filter(c=>c.operation!=='Empaque'&&c.operation!=='Transporte final').map(operationTotal))
+  costs.empaque=sumKnown(v.costs.filter(c=>c.operation==='Empaque').map(operationTotal))
  }
  const harvestTransport=money(v.answers.qq_transporte as number??null,v.answers.tarifa_transporte as number??null)
- if(harvestTransport!==null||v.costs.some(c=>c.operation==='Transporte final'))costs.transporte=sumKnown([harvestTransport,...v.costs.filter(c=>c.operation==='Transporte final').map(c=>money(c.qq,c.rate))])
+ if(harvestTransport!==null||v.costs.some(c=>c.operation==='Transporte final'))costs.transporte=sumKnown([harvestTransport,...v.costs.filter(c=>c.operation==='Transporte final').map(operationTotal)])
  const official=(stage:Stage,route?:Route)=>{const s=stageTotal(v,route,stage,eq);return s.partial?null:s.total}
  const processing=cherryForProcessing(v,e.destino_procesamiento_qq,eq)
  return {...e,encuesta_v2:v,destino_procesamiento_qq:processing??e.destino_procesamiento_qq,costos_desglose:costs,costo_monetario_total:sumKnown(Object.values(costs)),
@@ -78,7 +89,7 @@ export const validNumber=(n:number|null)=>n===null||(Number.isFinite(n)&&n>=0&&n
 export function validateV2(v:SurveyV2,final:boolean,processQQ:number|null,saleCherryQQ:number|null,eq:Equivalencia[]):{step:number;error:string}|null{
  const err=(step:number,error:string)=>({step,error})
  if(v.lots.length>40||v.movements.length>100||v.costs.length>100)return err(4,'Este corte supera el máximo de 40 lotes, 100 salidas o 100 costos.')
- const values=[...v.lots.flatMap(l=>Object.values(l.weights).map(w=>w.amount)),...v.movements.flatMap(m=>[m.weight.amount,m.price]),...v.costs.flatMap(c=>[c.qq,c.rate])]
+ const values=[...v.lots.flatMap(l=>Object.values(l.weights).map(w=>w.amount)),...v.movements.flatMap(m=>[m.weight.amount,m.price]),...v.costs.flatMap(c=>[c.qq,c.rate,c.total??null])]
  if(values.some(n=>!validNumber(n)))return err(4,'Los pesos, costos y precios deben ser números válidos y no negativos.')
  const tQ=v.answers.qq_transporte,tR=v.answers.tarifa_transporte
  if([tQ,tR].some(k=>typeof k==='number'&&!validNumber(k)))return err(4,'Revisa los datos de transporte de cosecha.')
@@ -107,7 +118,7 @@ export function validateV2(v:SurveyV2,final:boolean,processQQ:number|null,saleCh
  }
  for(const c of v.costs){
   const lot=lookupLot(v,c.lotId)
-  if(!lot||c.qq===null||c.rate===null||(lot.route==='natural'&&c.operation==='Despulpado'))return err(5,'Completa lote, quintales y costo unitario de cada operación; la ruta natural no se despulpa.')
+  if(!lot||c.qq===null||operationTotal(c)===null||(lot.route==='natural'&&c.operation==='Despulpado'))return err(5,'Completa lote, quintales trabajados y costo total o por quintal. La ruta natural no se despulpa.')
  }
  return null
 }
