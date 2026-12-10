@@ -1,5 +1,5 @@
 import {useLayoutEffect,useRef,useState} from 'react'
-import {LocateFixed,Save} from 'lucide-react'
+import {ArrowLeft,ArrowRight,Check,ChevronDown,LocateFixed,Save} from 'lucide-react'
 import {type Equivalencia,type Estado,type Evaluacion,type Expediente,type Territorio,type Rol} from '../types'
 import {cerezaDisponible,cuadre,destinos,destinosSinProceso,mensajeCuadre,validar,validarSuperficies,type SurveyIssue} from '../validation'
 import {Choices,CostsEditor,Field,LotsEditor,SalesEditor,Section,type Option,type Value} from './SurveyControls'
@@ -20,6 +20,7 @@ const qs:Record<string,string>={
 }
 export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,online=false,catalogReady=true,onRefreshTerritory,onOpenCatalogs,onSave,onClose}:{initial:Expediente;territorios:Territorio[];equivalencias:Equivalencia[];role?:Rol;initialIssue?:SurveyIssue|null;online?:boolean;catalogReady?:boolean;onRefreshTerritory?:()=>Promise<void>;onOpenCatalogs?:()=>void;onSave:(x:Expediente,held?:SurveyIssue)=>Promise<void>;onClose:()=>void}){
  const [x,set]=useState<Expediente>(structuredClone(initial)),[step,go]=useState(initialIssue?.paso??0),[error,setError]=useState(''),[issue,setIssue]=useState<SurveyIssue|null>(initialIssue??null),[gps,setGps]=useState(''),[saving,setSaving]=useState(false),[changed,setChanged]=useState(false),[refreshing,setRefreshing]=useState(false)
+ const [stepsOpen,setStepsOpen]=useState(false)
  const title=useRef<HTMLHeadingElement>(null),shell=useRef<HTMLElement>(null)
  useLayoutEffect(()=>{
   if(!issue)return
@@ -28,8 +29,8 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   const el=focus??title.current
   el?.focus({preventScroll:true});el?.scrollIntoView({block:'center'})
  },[issue,step])
- const move=(i:number)=>{go(i);setIssue(null);setError('');requestAnimationFrame(()=>title.current?.focus())}
- const show=(p:SurveyIssue)=>{go(p.paso);setError('');setIssue({...p})}
+ const move=(i:number)=>{setStepsOpen(false);go(i);setIssue(null);setError('');requestAnimationFrame(()=>title.current?.focus())}
+ const show=(p:SurveyIssue)=>{setStepsOpen(false);go(p.paso);setError('');setIssue({...p})}
  const dismiss=(key:string)=>{if(issue?.field===key||(issue?.field?.startsWith('superficie_total_')&&key.startsWith('superficie_total_')))setIssue(null)}
  const {productor:p,parcela:h,evaluacion:e}=x
  const current=territorios.find(t=>t.id===p.territorio_id)
@@ -227,11 +228,30 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   </Section></>
 
  ]
- return <section className="panel survey-shell" ref={shell}><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="eyebrow">Captura de campo · {e.tipo_evaluacion==='inicial'?'Evaluación inicial (línea base)':'Evaluación final'}</p><h2 className="text-2xl font-bold" tabIndex={-1} ref={title}>{pasoNames[step]}</h2></div><button type="button" className="secondary" onClick={()=>{if(!changed||window.confirm('¿Cerrar sin guardar estos cambios?'))onClose()}}>Volver al tablero</button></div>
-  <nav aria-label="Pasos de evaluación" className="my-4 grid grid-cols-2 gap-2 sm:grid-cols-4">{pasoNames.map((s,i)=><button className={(step===i?'button':'secondary')+' min-h-11 justify-center'} key={s} aria-current={step===i?'step':undefined} onClick={()=>move(i)}>{i+1}. {s}</button>)}</nav>
+ return <section className="survey-shell" ref={shell}>
+  <div className="survey-masthead">
+   <div><p className="eyebrow">Captura de campo · {e.tipo_evaluacion==='inicial'?'Evaluación inicial (línea base)':'Evaluación final'}</p><h1 tabIndex={-1} ref={title}>{pasoNames[step]}</h1></div>
+   <button type="button" className="secondary survey-exit" onClick={()=>{if(!changed||window.confirm('¿Cerrar sin guardar estos cambios?'))onClose()}}><ArrowLeft size={16} aria-hidden="true"/> Volver al tablero</button>
+  </div>
+  <div className="survey-journey">
+   <div className="survey-progress"><span>Paso <strong>{step+1}</strong> de {pasoNames.length}</span>
+    <progress aria-label="Posición en la encuesta" max={pasoNames.length} value={step+1}/>
+    <button type="button" className="secondary survey-step-toggle" aria-expanded={stepsOpen} aria-controls="survey-navigation" onClick={()=>setStepsOpen(v=>!v)}>Ver pasos <ChevronDown size={16} aria-hidden="true"/></button>
+   </div>
+   <nav id="survey-navigation" aria-label="Pasos de evaluación" className={'survey-navigation'+(stepsOpen?' survey-navigation--open':'')}>{pasoNames.map((s,i)=><button type="button" className="survey-nav-item" key={s} aria-current={step===i?'step':undefined} onClick={()=>move(i)}><span aria-hidden="true">{String(i+1).padStart(2,'0')}</span>{s}</button>)}</nav>
+  </div>
   {issue&&<p role="alert" tabIndex={-1} data-survey-message className="rounded-lg bg-red-50 p-3 font-semibold text-red-900">{issue.error}</p>}
   {section[step]}{error&&<p role="alert" className="rounded-lg bg-red-50 p-3 font-semibold text-red-900">{error}</p>}
   {step===4&&<div aria-live="polite" className={'dark-glass harvest-validation sticky z-10 my-3 rounded-2xl p-3 '+(balance.balance&&balance.completo?'harvest-valid':'harvest-observed')}><strong>{balance.balance&&balance.completo?'Cereza cuadrada':'Cuadre de cereza pendiente'}</strong> · Distribuida {fmt(balance.n)} / {balance.total===null?'sin total':fmt(balance.total)} qq {balance.completo&&balance.diferencia!==null&&!balance.balance&&' · '+(balance.diferencia>0?'Sobran ':'Faltan ')+fmt(Math.abs(balance.diferencia))+' qq'}<progress aria-label="Porcentaje distribuido" className="block w-full" max={100} value={balance.total&&balance.total>0?Math.max(0,Math.min(100,100*balance.n/balance.total)):balance.balance?100:0}/></div>}
-  <div className="mt-5 flex flex-wrap gap-2"><button className="secondary" disabled={step===0} onClick={()=>move(step-1)}>Anterior</button>{step<pasoNames.length-1&&<button className="secondary" onClick={next}>Siguiente</button>}<button className="secondary" disabled={saving} onClick={()=>void save('borrador')}><Save size={16}/> Guardar borrador</button><button className="button" disabled={saving} onClick={()=>void save('validado')}>Validar y guardar</button></div>
+  <div className="survey-actions">
+   <div className="survey-actions__navigation">
+    <button type="button" className="secondary" disabled={step===0} onClick={()=>move(step-1)}><ArrowLeft size={16} aria-hidden="true"/> Anterior</button>
+    {step<pasoNames.length-1&&<button type="button" className="button" onClick={next}>Siguiente <ArrowRight size={16} aria-hidden="true"/></button>}
+   </div>
+   <div className="survey-actions__save">
+    <button type="button" className="secondary" disabled={saving} onClick={()=>void save('borrador')}><Save size={16} aria-hidden="true"/> Guardar borrador</button>
+    <button type="button" className={step===pasoNames.length-1?'button':'secondary'} disabled={saving} onClick={()=>void save('validado')}><Check size={17} aria-hidden="true"/> Validar y guardar</button>
+   </div>
+  </div>
  </section>
 }

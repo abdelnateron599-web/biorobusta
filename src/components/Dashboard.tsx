@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, ClipboardList, Leaf, Plus, Search, ShieldCheck, TrendingUp, Wallet, X } from 'lucide-react'
+import { ArrowRight, ClipboardList, Coffee, Leaf, Plus, Search, ShieldCheck, SlidersHorizontal, Sprout, TrendingUp, Wallet, Wheat, X } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { db } from '../supabaseClient'
+import {OriginHero} from './OriginHero'
 import { routes,routeLabel,stageTotal } from '../surveyV2'
 import type { DatosProyecto, Equivalencia, Eslabon, Evaluacion, Parcela, TipoEvaluacion } from '../types'
 
@@ -179,7 +180,7 @@ function Status({ estado }: { estado?: Estado }) {
 function FieldCard({ row, evaluation, onClick }: { row: Row; evaluation?: Evaluacion; onClick: () => void }) {
   return <button type="button" onClick={onClick} className="field-card block w-full rounded-xl p-3 text-left">
     <span className="block text-xs font-semibold tracking-wide text-emerald-800">{row.productor.codigo_productor}</span>
-    <strong className="mt-1 block text-sm leading-tight">{row.productor.nombre_completo}</strong>
+    <strong className="field-card__name">{row.productor.nombre_completo}<ArrowRight size={15} aria-hidden="true"/></strong>
     <span className="block text-xs text-slate-600">{row.territorio?.comunidad || 'Comunidad sin asignar'}</span>
     <span className="mt-3 flex flex-wrap items-center gap-2"><Status estado={evaluation?.estado_validacion} /><span className="text-xs font-semibold">{show(units(evaluation?.cosecha_cereza_qq, row.parcela.area_intervenida_ha), ' qq/ha')}</span></span>
     {handoff(evaluation) && <span className="mt-2 block rounded-md bg-stone-100 px-2 py-1 text-xs text-stone-700">{handoff(evaluation)}</span>}
@@ -303,50 +304,57 @@ export function Dashboard({ datos, onEdit, onPromote, onNew }: Props) {
     ? filtered.reduce((sum, row) => sum + (row.parcela.area_intervenida_ha ?? 0), 0) : datos.meta
   const active = master.find(row => row.parcela.id === open)
   const unclassified = shown.filter(row => !row.eslabon)
-  return <div className="space-y-5">
-    <header className="panel flex flex-wrap items-end justify-between gap-4 p-5 sm:p-7">
-      <div><p className="text-xs font-bold uppercase tracking-widest text-emerald-800">ACARO OBC · BioRural</p>
-        <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">Tablero ejecutivo</h1>
-        <p className="mt-1 max-w-xl text-sm text-slate-600">Seguimiento de la hectárea testigo y evolución de cada productor.</p>
-      </div>
-      <button className="button" type="button" onClick={onNew}><Plus size={18} /> Nuevo productor</button>
-    </header>
-    <div className="panel space-y-4 p-4">
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Periodo del tablero">
+  const filtersActive=Boolean(query||district||community||stage||status)
+  const visibleCount=(n:number)=>n===1?'1 productor':number.format(n)+' productores'
+  return <div className="dashboard-layout">
+    <OriginHero kicker="PROYECTO BIOROBUSTA · ACARO OBC" title="Tablero ejecutivo" description="Ve la línea base, el avance de cada productor y los resultados de las hectáreas testigo." stamp="SEGUIMIENTO DE CAMPO" action={<button className="button" type="button" onClick={onNew}><Plus size={18} aria-hidden="true"/> Nuevo productor</button>}/>
+    <div className="panel dashboard-controls">
+      <div className="dashboard-controls__bar"><div className="period-picker" role="group" aria-label="Periodo del tablero">
         {([['inicial', 'Evaluación inicial'], ['final', 'Evaluación final'], ['comparativo', 'Comparativo']] as const).map(([id, label]) =>
           <button key={id} className={id === mode ? 'button' : 'secondary'} type="button" aria-pressed={id === mode} onClick={() => setMode(id)}>{label}</button>)}
       </div>
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
-        <label className="grid gap-1 text-sm font-semibold"><span className="flex items-center gap-1"><Search size={14} /> Productor</span><input className="input" type="search" placeholder="Nombre o BIO-001" value={query} onChange={e => setQuery(e.target.value)} /></label>
+       <span className="dashboard-count" aria-live="polite">{visibleCount(shown.length)}{filtersActive?' en este filtro':''}</span>
+      </div>
+      <div className="dashboard-tools">
+       <label className="dashboard-search"><Search size={17} aria-hidden="true"/><span className="sr-only">Buscar productor</span><input className="input" type="search" placeholder="Nombre o BIO-001" value={query} onChange={e => setQuery(e.target.value)} /></label>
+       {filtersActive&&<button className="text-action" type="button" onClick={()=>{setQuery('');setDistrict('');setCommunity('');setStage('');setStatus('')}}>Limpiar filtros</button>}
+      </div>
+      <details className="filter-disclosure">
+       <summary><SlidersHorizontal size={16} aria-hidden="true"/> Más filtros</summary>
+       <div className="dashboard-filters grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <label className="grid gap-1 text-sm font-semibold">Distrito<select className="input" value={district} onChange={e => { setDistrict(e.target.value); setCommunity('') }}><option value="">Todos</option>{districts.map(d => <option key={d}>{d}</option>)}</select></label>
         <label className="grid gap-1 text-sm font-semibold">Comunidad<select className="input" value={community} onChange={e => setCommunity(e.target.value)}><option value="">Todas</option>{communities.map(([key, item]) => <option key={key} value={key}>{item.label}{!district ? ' · ' + item.district : ''}</option>)}</select></label>
         <label className="grid gap-1 text-sm font-semibold">Eslabón<select className="input" value={stage} onChange={e => setStage(e.target.value)}><option value="">Todos</option><option value="sin">Sin clasificar</option>{ESCALONES.map(item => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select></label>
         <label className="grid gap-1 text-sm font-semibold">Validación<select className="input" value={status} onChange={e => setStatus(e.target.value)}><option value="">Todos</option>{Object.entries(ESTADOS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-      </div>
+       </div>
+      </details>
     </div>
-    <section aria-label="Indicadores del proyecto">
+    <section aria-labelledby="overview-heading">
+      <div className="section-heading"><p className="eyebrow">RESUMEN DEL CORTE</p><h2 id="overview-heading">Indicadores del proyecto</h2></div>
       <p className="mb-2 text-xs text-slate-600">{mode === 'comparativo' ? 'Comparación sobre parcelas con ambos cortes validados. Margen, EPP y registro corresponden al corte final de ese mismo grupo.' : 'Indicadores calculados únicamente con evaluaciones validadas del corte seleccionado.'}</p>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="panel kpi-panel p-4"><p className="flex gap-2 text-sm font-semibold"><Leaf size={17} /> Cobertura evaluada</p><p className="my-2 text-2xl font-bold">{show(metrics.area)} / {show(goal, ' ha')}</p>
+      <div className="overview-grid grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="panel kpi-panel p-4"><p className="flex gap-2 text-sm font-semibold"><Leaf size={17} /> Cobertura evaluada</p><p className="kpi-value">{show(metrics.area)} / {show(goal, ' ha')}</p>
           <progress className="block h-2 w-full accent-emerald-800" aria-label="Cobertura de hectáreas" value={Math.min(metrics.area, goal)} max={goal || 1} />
           <p className="mt-2 text-xs text-slate-600">{hasScope ? 'Sobre las hectáreas inscritas en este filtro' : datos.meta > 0 ? 'Sobre la meta del proyecto' : 'Sobre hectáreas inscritas'}</p></div>
-        <div className="panel kpi-panel p-4"><p className="flex gap-2 text-sm font-semibold"><TrendingUp size={17} /> Productividad promedio</p><p className="my-2 text-2xl font-bold">{show(metrics.productivity, ' qq/ha')}</p>
+        <div className="panel kpi-panel p-4"><p className="flex gap-2 text-sm font-semibold"><TrendingUp size={17} /> Productividad promedio</p><p className="kpi-value">{show(metrics.productivity, ' qq/ha')}</p>
           <p className="text-xs text-slate-600">{mode === 'comparativo' ? `Inicial: ${show(metrics.initialAverage, ' qq/ha')} · Δ ${show(metrics.delta, ' %')} · ${metrics.pairedCount} pares con datos` : 'Café cereza propio; excluye compras a terceros'}</p></div>
-        <div className="panel kpi-panel kpi-panel--finance p-4"><p className="flex gap-2 text-sm font-semibold"><Wallet size={17} /> Margen operativo promedio</p><p className="my-2 text-2xl font-bold">{finite(metrics.margin) ? 'B/. ' + show(metrics.margin, '/ha') : '—'}</p>
+        <div className="panel kpi-panel kpi-panel--finance p-4"><p className="flex gap-2 text-sm font-semibold"><Wallet size={17} /> Margen operativo promedio</p><p className="kpi-value">{finite(metrics.margin) ? 'B/. ' + show(metrics.margin, '/ha') : '—'}</p>
           <p className="text-xs text-slate-600">Autoconsumo aparte: {finite(metrics.self) ? 'B/. ' + show(metrics.self, '/ha') : 'sin datos'}</p></div>
-        <div className="panel kpi-panel p-4"><p className="flex gap-2 text-sm font-semibold"><ShieldCheck size={17} /> EPP y formalización</p><p className="my-2 text-2xl font-bold">{show(metrics.epp, ' %')} <span className="text-base text-slate-500">/</span> {show(metrics.formal, ' %')}</p>
+        <div className="panel kpi-panel p-4"><p className="flex gap-2 text-sm font-semibold"><ShieldCheck size={17} /> EPP y formalización</p><p className="kpi-value">{show(metrics.epp, ' %')} <span className="text-base text-slate-500">/</span> {show(metrics.formal, ' %')}</p>
           <p className="text-xs text-slate-600">Usa EPP / SIGAP, Agroindustrias o marca</p></div>
       </div>
     </section>
     <section aria-labelledby="pipeline-heading">
-      <h2 id="pipeline-heading" className="text-xl font-bold">Cadena de valor</h2><p className="mb-3 text-sm text-slate-600">Eslabón actual según bitácora; los indicadores de cada tarjeta siguen el corte seleccionado{mode === 'comparativo' ? ' (final)' : ''}.</p>
+      <div className="section-heading"><p className="eyebrow">DEL CAFETAL AL MERCADO</p><h2 id="pipeline-heading">Cadena de valor</h2></div><p className="mb-3 text-sm text-slate-600">Eslabón actual según bitácora; los indicadores de cada tarjeta siguen el corte seleccionado{mode === 'comparativo' ? ' (final)' : ''}.</p>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {ESCALONES.map((item, i) => {
           const rows = shown.filter(row => row.eslabon === item.id)
-          return <section key={item.id} className="panel pipeline-panel p-3" style={{ borderTop: '4px solid ' + item.color }}>
-            <div className="mb-3 flex items-start justify-between gap-2"><div><h3 className="font-bold">{i + 1}. {item.nombre}</h3><p className="text-xs text-slate-600">{item.detalle}</p></div><span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold">{rows.length}</span></div>
+          const Icon=[Sprout,Wheat,Coffee,Wallet][i]!
+          return <section key={item.id} className="panel pipeline-panel p-3">
+            <div className="pipeline-header" style={{borderColor:item.color}}><Icon size={19} aria-hidden="true"/><span>Eslabón 0{i+1}</span><strong aria-label={visibleCount(rows.length)}>{rows.length}</strong></div>
+            <h3 className="pipeline-title">{item.nombre}</h3><p className="mb-3 text-xs text-slate-600">{item.detalle}</p>
             <div className="grid gap-2">{rows.map(row => <FieldCard row={row} key={row.parcela.id} evaluation={choice(row)} onClick={() => setOpen(row.parcela.id)} />)}</div>
-            {!rows.length && <p className="text-xs text-slate-600">Sin productores en este filtro.</p>}
+            {!rows.length && <p className="pipeline-empty">Sin productores en este filtro.</p>}
           </section>
         })}
       </div>
@@ -356,7 +364,7 @@ export function Dashboard({ datos, onEdit, onPromote, onNew }: Props) {
       </details>}
       {!master.length && <p className="panel mt-3 p-4 text-sm text-slate-600">Todavía no hay productores registrados. Agrega un productor para empezar el levantamiento inicial.</p>}
     </section>
-    <ChartPanel rows={shown} mode={mode} />
+    <section aria-labelledby="analysis-heading"><div className="section-heading"><p className="eyebrow">INFORMACIÓN PARA EL EQUIPO</p><h2 id="analysis-heading">Análisis de campo</h2></div><ChartPanel rows={shown} mode={mode} /></section>
     {active && <Detail equivalencias={datos.equivalencias} key={active.parcela.id} row={active} onClose={() => setOpen(null)} onEdit={onEdit} onPromote={onPromote} />}
   </div>
 }
