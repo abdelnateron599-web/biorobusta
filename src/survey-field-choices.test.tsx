@@ -5,7 +5,7 @@ import {describe,expect,it} from 'vitest'
 import {ActivityChoices,ConnectionChoices,LegalDocumentChoices,SalesChoices,activityChoiceState,connectionState,reorderChoice,salesChoiceState,saveActivities,saveChannels,saveLegalDocuments,saveMarkets,toggleChoice} from './components/SurveyFieldChoices'
 import {SurveyForm} from './components/SurveyForm'
 import {ESLABONES,SEXO_PRODUCTOR_LABEL} from './types'
-import {nuevo,validar} from './validation'
+import {nuevo,validar,validarBrix} from './validation'
 
 describe('preguntas estructuradas de la validación de campo',()=>{
  it('ofrece cinco rangos de duración más Otra y recupera el horario libre de una encuesta anterior',()=>{
@@ -169,4 +169,16 @@ it('muestra la evaluación de residuos justo después del análisis de suelo, co
  expect(field()).toContain('<option value="true" selected="">Sí</option>')
  x.evaluacion.tiene_evaluacion_residuos=false
  expect(field()).toContain('<option value="false" selected="">No</option>')
+})
+
+it('ofrece dos adjuntos independientes y admite decimales Brix de 0 a 100',()=>{
+ const x=nuevo();x.evaluacion.grados_brix=17.8
+ const html=renderToStaticMarkup(<SurveyForm initial={x} initialIssue={{paso:3,error:''}} territorios={[]} equivalencias={[]} onSave={async()=>{}} onClose={()=>{}}/>)
+ expect(html).toContain('Adjuntar foto o archivo: Análisis de suelo')
+ expect(html).toContain('Adjuntar foto o archivo: Evaluación de residuos')
+ expect(html.match(/type="file"/g)).toHaveLength(2)
+ expect(html.match(/accept="[^"]*application\/pdf"/g)).toHaveLength(2)
+ expect(html).toMatch(/data-survey-field="grados_brix"[^>]*type="number" min="0" max="100" step="any"[^>]*value="17.8"/)
+ for(const n of [null,0,17.8,100])expect(validarBrix(n)).toBeNull()
+ for(const n of [-0.01,100.01,NaN,Infinity])expect(validarBrix(n)).toMatchObject({paso:3,field:'grados_brix'})
 })

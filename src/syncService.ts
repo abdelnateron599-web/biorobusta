@@ -1,4 +1,5 @@
-import {validarSuperficies,type SurveyIssue} from './validation'
+import {ANALYSIS_BUCKET,ANALYSIS_FILES,analysisExtension,analysisSlots} from './analysisEvidence'
+import {validarBrix,validarSuperficies,type SurveyIssue} from './validation'
 import {getReviewFields,sameSurveyValue,stageConflictReview,type ReviewChoice,type ReviewField,type SurveyRemote} from './conflictReview'
 import {openDB,type DBSchema} from 'idb'
 import {db} from './supabaseClient'
@@ -55,7 +56,9 @@ export async function queueSurvey(uid:string,entry:Expediente,held?:SurveyIssue,
   await tx.done
   throw Error('La copia local cambió mientras estaba abierta. No se reemplazó. Vuelve al tablero y revisa la versión más reciente.')
  }
- await tx.store.put({id,uid,version:crypto.randomUUID(),created:previous?.created??Date.now(),...(held?{error:held.error,blocked:true,issue:held}:{}),data:{kind:'survey',value:structuredClone({...entry,...(previous?.data.kind==='survey'&&previous.data.value.fotoRegistro&&entry.fotoRegistro===undefined?{fotoRegistro:previous.data.value.fotoRegistro}:{}),actualizarMaestro:entry.actualizarMaestro||(previous?.data.kind==='survey'&&previous.data.value.actualizarMaestro)})}})
+ const priorAttachments=previous?.data.kind==='survey'?previous.data.value.adjuntosAnalisis:undefined
+ const adjuntosAnalisis={...priorAttachments,...entry.adjuntosAnalisis}
+ await tx.store.put({id,uid,version:crypto.randomUUID(),created:previous?.created??Date.now(),...(held?{error:held.error,blocked:true,issue:held}:{}),data:{kind:'survey',value:structuredClone({...entry,adjuntosAnalisis,...(previous?.data.kind==='survey'&&previous.data.value.fotoRegistro&&entry.fotoRegistro===undefined?{fotoRegistro:previous.data.value.fotoRegistro}:{}),actualizarMaestro:entry.actualizarMaestro||(previous?.data.kind==='survey'&&previous.data.value.actualizarMaestro)})}})
  await tx.done
  report()
 }
@@ -134,7 +137,7 @@ async function prepareMaster(table:string,value:Productor|Parcela){
 }
 async function pushTask(task:Task){
  if(task.data.kind==='survey'){
-  const {productor,parcela,evaluacion,actualizarMaestro,fotoRegistro}=task.data.value
+  const {productor,parcela,evaluacion,actualizarMaestro,fotoRegistro,adjuntosAnalisis}=task.data.value
   if(actualizarMaestro){
    // Check both canonical versions before changing either one. Updates also check the version at the write itself.
    const [writeProducer,writePlot]=await Promise.all([prepareMaster('productores',productor),prepareMaster('parcelas_biorural',parcela)])
@@ -149,6 +152,16 @@ async function pushTask(task:Task){
    const upload=await db().storage.from('biorural-registros').upload(path,blob,{contentType:blob.type,upsert:false})
    if(upload.error&&String(upload.error.statusCode)!=='409'&&!/already exists|duplicate/i.test(upload.error.message))throw upload.error
    payload.foto_registro=path
+  }
+  for(const slot of analysisSlots){
+   const file=adjuntosAnalisis?.[slot]
+   if(!file)continue
+   const ext=analysisExtension(file.blob)
+   if(!ext)throw failure('El adjunto de '+ANALYSIS_FILES[slot]+' no es válido.','23514')
+   const path=task.uid+'/'+evaluacion.id+'/'+slot+'/'+file.id+'.'+ext
+   const upload=await db().storage.from(ANALYSIS_BUCKET).upload(path,file.blob,{contentType:file.blob.type,upsert:false})
+   if(upload.error&&String(upload.error.statusCode)!=='409'&&!/already exists|duplicate/i.test(upload.error.message))throw upload.error
+   payload[slot]=path
   }
   const r=await db().rpc('guardar_evaluacion',{p_id:evaluacion.id,p_revision:evaluacion.revision,p_evaluacion:payload})
   if(r.error)throw r.error
@@ -176,6 +189,10 @@ export async function sync(uid:string){
    for(const item of await getQueue(uid)){
     if(item.blocked)continue
     try{
+     if(item.data.kind==='survey'){
+      const issue=validarBrix(item.data.value.evaluacion.grados_brix)
+      if(issue)throw Object.assign(failure(issue.error,'23514'),{issue})
+     }
      if(item.data.kind==='survey'&&item.data.value.actualizarMaestro){
       const issue=validarSuperficies(item.data.value.parcela)
       if(issue)throw Object.assign(failure(issue.error,'23514'),{issue})

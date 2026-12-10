@@ -121,3 +121,15 @@ test('una evaluación conserva sólo los campos elegidos y si corresponde la fot
  const usingPending=stageConflictReview(x,ctx,{'evaluacion:nota_auditoria':'actual','evaluacion:fecha_levantamiento':'local','evaluacion:foto_registro':'local'})
  expect(usingPending.fotoRegistro?.id).toBe('local')
 })
+
+test('permite conservar los adjuntos de suelo y residuos por separado durante un conflicto',()=>{
+ const x=sample(),remote={productor:null,parcela:null,evaluacion:{...x.evaluacion,revision:3,adjunto_analisis_suelo:'anterior/suelo.pdf',adjunto_evaluacion_residuos:'anterior/residuos.pdf'}}
+ const pending={id:'local',blob:new Blob(['pdf'],{type:'application/pdf'}),name:'informe.pdf'}
+ x.adjuntosAnalisis={adjunto_analisis_suelo:pending,adjunto_evaluacion_residuos:pending}
+ const choices={'evaluacion:adjunto_analisis_suelo':'local','evaluacion:adjunto_evaluacion_residuos':'actual'} as const
+ expect(getReviewFields(x,remote).map(f=>f.id)).toEqual(expect.arrayContaining(Object.keys(choices)))
+ const staged=stageConflictReview(x,remote,choices)
+ expect(staged.adjuntosAnalisis?.adjunto_analisis_suelo?.name).toBe('informe.pdf')
+ expect(staged.adjuntosAnalisis?.adjunto_evaluacion_residuos).toBeNull()
+ expect(staged.evaluacion.adjunto_evaluacion_residuos).toBe('anterior/residuos.pdf')
+})
