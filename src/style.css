@@ -602,3 +602,17 @@ dialog.producer-drawer{border-start-start-radius:1.8rem;border-end-start-radius:
  color:var(--brand-leaf-deep);background:#fff;border-color:#acc3a5;
  box-shadow:0 2px 5px #21480f20;
 }
+
+/* Eslabón actual en Registros: posición en la cadena, no cumplimiento de metas. */
+.record-chain{margin-block-start:.58rem;max-width:18.5rem}
+.record-chain__track{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.24rem;align-items:center;min-height:.7rem}
+.record-chain__segment{display:block;height:.45rem;border-radius:10rem;background:#e4ece2;border:1px solid #b2c7aa}
+.record-chain__segment[data-current=true]{height:.66rem;background:var(--brand-leaf);border-color:var(--brand-leaf-deep);box-shadow:0 0 0 1px #fff,0 0 0 2px var(--brand-leaf)}
+.record-chain__label{margin-top:.29rem;color:#244815;font-size:.79rem;font-weight:700;line-height:1.26}
+.record-chain-controls{margin-top:.95rem;display:flex;align-items:flex-end;justify-content:space-between;gap:.55rem 1rem;flex-wrap:wrap}
+.record-chain-controls label{min-width:min(100%,16rem)}
+.record-chain-controls select{margin-top:.16rem}
+@media(forced-colors:active){
+ .record-chain__segment{border-color:CanvasText}
+ .record-chain__segment[data-current=true]{outline:2px solid Highlight;outline-offset:1px}
+}
