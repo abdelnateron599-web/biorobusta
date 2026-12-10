@@ -391,3 +391,138 @@ body{
  .dashboard-search .input{min-height:2.75rem}
  .dashboard-tools .text-action{min-height:2.75rem}
 }
+
+/* Liquid Glass-inspired chrome. Content stays opaque for field use. */
+:root{
+ --font-sans:-apple-system,BlinkMacSystemFont,"Inter Variable",Inter,system-ui,sans-serif;
+ --radius:1.55rem;
+ --header-height:5.15rem;
+ --ice:#f4f9f5;
+ --paper:#f4f7f4;
+ --frame:#d7e3da;
+ --chrome-base:#f8fbf8;
+ --chrome-stroke:rgba(255,255,255,.94);
+ --chrome-shadow:inset 0 1px 0 #ffffffee,inset 0 -1px 0 #d8e9df95,0 0 0 1px #45695627,0 8px 26px -11px #183d2c63;
+ --surface-shadow:0 1px 2px #102e2209,0 14px 34px -27px #193f2d75;
+}
+body{
+ background:
+  radial-gradient(ellipse 59rem 30rem at 2% 0%,#dbece3,transparent 82%),
+  radial-gradient(ellipse 46rem 27rem at 100% 13rem,#f2e8d4,transparent 88%),
+  var(--color-canvas);
+}
+.brand-header{
+ padding:.55rem clamp(.65rem,2.4vw,2rem);border:0;box-shadow:none;background:none;
+ backdrop-filter:none;pointer-events:none;
+}
+.brand-header__inner{
+ width:100%;min-height:0;height:100%;padding-inline:clamp(.8rem,3vw,1.6rem);
+ border:1px solid var(--chrome-stroke);border-radius:100vw;
+ background:var(--chrome-base);box-shadow:var(--chrome-shadow);pointer-events:auto;
+}
+.brand-header__caption strong{font-size:.875rem;color:#244b37}
+.brand-lockup__divider{background:#9fb5a8}
+.brand-logo{background:none}
+.panel,.glass-surface{
+ background:#fff;backdrop-filter:none;box-shadow:var(--surface-shadow);
+ border-color:var(--frame);
+}
+.origin-hero{
+ border-radius:clamp(1.7rem,4vw,2.75rem);border-color:#456b54;
+ background:radial-gradient(ellipse at 92% -11%,#58826b 0%,transparent 57%),
+  radial-gradient(ellipse at 40% 130%,#244f3b,transparent 52%),
+  linear-gradient(125deg,#102c21 15%,#173e2e 76%,#254d3b);
+ box-shadow:inset 0 1px 0 #a7d1b884,0 26px 52px -38px #123426dc;
+}
+.origin-hero::before{
+ content:"";position:absolute;z-index:-1;inset:1px;pointer-events:none;border-radius:inherit;
+ background:linear-gradient(146deg,#ffffff22,transparent 15%,transparent 76%,#b0dfc51d);
+}
+.origin-hero h1,.producer-drawer header h3{
+ font-family:var(--font-sans);font-weight:770;letter-spacing:-.062em;line-height:.99;
+}
+.origin-hero h1{max-width:15ch}
+.origin-hero--public h1{max-width:20ch}
+.origin-hero--login h1{max-width:12ch}
+.origin-hero__stamp{
+ background:#113525cb;box-shadow:inset 0 1px 0 #ffffff32;border-color:#ffffff55;
+}
+.origin-hero .button{
+ background:linear-gradient(#ffe9bf,#f2d399);box-shadow:inset 0 1px 0 #fff8e4,0 3px 12px #111e1973;
+}
+.section-heading h2,.survey-masthead h1,.login-panel h2{font-weight:765;letter-spacing:-.047em}
+.button,.secondary{
+ border-radius:100vw;min-height:2.75rem;
+ transition:background-color .16s ease,box-shadow .16s ease;
+}
+.button{box-shadow:inset 0 1px 0 #ffffff38,0 2px 5px #102e222e}
+.secondary{background:#fcfefc;border-color:#91aa9b;box-shadow:inset 0 1px 0 #fff,0 2px 4px #1436280b}
+.button:active:not(:disabled),.secondary:active:not(:disabled){box-shadow:inset 0 2px 4px #102e2233}
+.surface-icon,.kpi-panel p:first-child svg{border-radius:38%}
+.input{border-radius:.95rem;background:#fff}
+.input:not(:disabled):not(:focus):not([aria-invalid="true"]){border-color:#728f80}
+.input[aria-invalid="true"]{border-color:#b8332a}
+.dashboard-search .input{border-radius:100vw;background:#fafcf9}
+.period-picker{
+ border-radius:100vw;background:#e9f0eb;border-color:#a6b9ac;
+ box-shadow:inset 0 1px 3px #243f321a;
+}
+.period-picker :is(.button,.secondary){border-radius:100vw;min-height:2.75rem}
+.period-picker .secondary{box-shadow:none}
+.period-picker .button{
+ color:#183c2b;background:#fff;box-shadow:0 0 0 1px #5673602f,0 2px 7px #19372626;
+}
+.period-picker .button:hover:not(:disabled){background:#fff}
+.survey-journey,.survey-actions,.workspace-menu__body{
+ background:var(--chrome-base);border:1px solid var(--chrome-stroke);box-shadow:var(--chrome-shadow);
+}
+.workspace-menu__body,.survey-nav-item,.pipeline-empty,.field-card,.drawer-surface{border-radius:1.05rem}
+.survey-nav-item{background:#f4f8f4;border-color:#d1dfd4}
+.survey-nav-item span{border-radius:100vw}
+.survey-nav-item[aria-current=step]{background:#174532;border-color:#174532;box-shadow:inset 0 1px 0 #ffffff33,0 3px 8px #10382328}
+.brand-modal{border-radius:1.85rem;box-shadow:0 18px 68px -17px #0d291dd4}
+.modal-scrim{background:#112b218c}
+dialog.producer-drawer{border-start-start-radius:1.8rem;border-end-start-radius:1.8rem}
+.harvest-validation{
+ border-radius:1.35rem;box-shadow:inset 0 1px 0 #ffffff4a,0 12px 28px #15372948;
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ .brand-header__inner,.workspace-menu__body,.survey-journey,.survey-actions,.brand-modal{
+  background:linear-gradient(148deg,#ffffffd9,#f6fbf6bf 62%,#eaf4edda);
+  -webkit-backdrop-filter:blur(20px) saturate(150%);
+  backdrop-filter:blur(20px) saturate(150%);
+ }
+ .harvest-validation{
+  background:#143628f2;
+  -webkit-backdrop-filter:blur(14px) saturate(125%);
+  backdrop-filter:blur(14px) saturate(125%);
+ }
+}
+@media(max-width:580px){
+ :root{--header-height:4.38rem}
+ .brand-header{padding:.42rem .65rem}
+ .brand-header__inner{padding-inline:.68rem}
+ .origin-hero--login h1{max-width:15ch}
+ .origin-hero h1{letter-spacing:-.055em}
+ .panel,.glass-surface{border-radius:1.4rem}
+ .period-picker{gap:.13rem;padding:.19rem}
+ .period-picker :is(.button,.secondary){font-size:.72rem}
+ .survey-actions{padding:.65rem;gap:.4rem;border-radius:1.45rem;margin-bottom:max(1.2rem,env(safe-area-inset-bottom))}
+ .survey-journey{padding:.55rem .64rem}
+ .survey-nav-item{padding:.44rem;min-height:2.8rem}
+ .brand-modal{
+  inset:auto .4rem max(.4rem,env(safe-area-inset-bottom));
+  translate:none;width:auto;max-height:88dvh;
+  border-radius:1.75rem;padding:1rem;
+ }
+ dialog.producer-drawer{border-radius:0}
+}
+@media(prefers-contrast:more),(prefers-reduced-transparency:reduce){
+ :is(.brand-header__inner,.brand-modal,.workspace-menu__body,.survey-journey,.survey-actions,.panel,.glass-surface){
+  background:#fff;border-color:#628171;-webkit-backdrop-filter:none;backdrop-filter:none;
+ }
+ .harvest-validation{background:#143628;-webkit-backdrop-filter:none;backdrop-filter:none}
+ .origin-hero{background:#143628}
+ .origin-hero::before{display:none}
+ .input:not(:disabled):not(:focus):not([aria-invalid="true"]),.secondary{border-color:#315641}
+}
