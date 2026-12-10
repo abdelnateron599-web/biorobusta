@@ -49,7 +49,7 @@ export function validar(x:Expediente,catalogo:Equivalencia[],onlyStep?:number):S
  const final=e.estado_validacion==='validado'
  const outside=(v:number|null,min:number,max:number,integer=false)=>v!==null&&(!Number.isFinite(v)||v<min||v>max||(integer&&!Number.isInteger(v)))
  if(check(0)){
-  if(!/^[A-Z0-9][A-Z0-9_-]{1,39}$/.test(p.codigo_productor))return issue(0,'codigo_productor','Indica el número después del prefijo PRO-.')
+  if(p.codigo_productor==='PRO-'||!/^[A-Z0-9][A-Z0-9_-]{1,39}$/.test(p.codigo_productor))return issue(0,'codigo_productor','Indica el número después del prefijo PRO-.')
   if(!p.nombre_completo.trim()||p.nombre_completo.trim().length>220)return issue(0,'nombre_completo','Escribe el nombre completo del productor (hasta 220 caracteres).')
   if(p.telefono&&p.telefono.length>50)return issue(0,'telefono','Escribe un teléfono de hasta 50 caracteres.')
   if(p.correo&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.correo))return issue(0,'correo','Revisa el correo electrónico.')
@@ -66,7 +66,7 @@ export function validar(x:Expediente,catalogo:Equivalencia[],onlyStep?:number):S
   if(final&&!e.fecha_levantamiento)return issue(0,'fecha_levantamiento','Indica la fecha de levantamiento.')
  }
  if(check(1)){
-  if(!/^[A-Z0-9][A-Z0-9_-]{1,49}$/.test(h.codigo_parcela))return issue(1,'codigo_parcela','Indica el número después del prefijo PAR-.')
+  if(h.codigo_parcela==='PAR-'||!/^[A-Z0-9][A-Z0-9_-]{1,49}$/.test(h.codigo_parcela))return issue(1,'codigo_parcela','Indica el número después del prefijo PAR-.')
   if(!h.nombre_finca.trim()||h.nombre_finca.trim().length>220)return issue(1,'nombre_finca','Escribe el nombre de la finca (hasta 220 caracteres).')
   const area=validarSuperficies(h);if(area)return area
   if(h.area_intervenida_ha!==1)return issue(1,'superficie_total_cafe_ha','Esta encuesta corresponde a exactamente 1.00 ha testigo.')
