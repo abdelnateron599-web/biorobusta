@@ -5,6 +5,7 @@ import {Dashboard} from './components/Dashboard'
 import {PublicDashboard} from './components/PublicDashboard'
 import {SurveyForm} from './components/SurveyForm'
 import {Modal} from './components/ui'
+import {canonicalRecordCode} from './components/SurveyControls'
 import {BrandHeader} from './components/BrandHeader'
 import {OriginHero} from './components/OriginHero'
 import {ConflictDialog} from './components/ConflictDialog'
@@ -109,6 +110,16 @@ function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
  const openForm=(x:Expediente|null,issue:SurveyIssue|null=null,expected?:Task)=>{setForm(x);setFormIssue(issue);setReviewedTask(expected)}
  const save=async(x:Expediente,held?:SurveyIssue)=>{await queueSurvey(uid,x,held,reviewedTask);openForm(null);setNotice(held?'Borrador guardado solo en este dispositivo. Corrige lo pendiente para enviarlo.':'Guardado en este dispositivo. La cola se enviará al recuperar conexión.');if(!held)void sync(uid).catch(e=>setError(message(e)))}
  const combined=mergePending(data,pending)
+ const codeTaken=(scope:'productor'|'parcela',id:string,value:string)=>{
+  const prefix=scope==='productor'?'PRO':'PAR'
+  const key=(code:string)=>canonicalRecordCode(prefix,code)||code.trim().toUpperCase()
+  const wanted=key(value),matches=(row:{id:string},code:string)=>row.id!==id&&key(code)===wanted
+  if(scope==='productor'&&data.productores.some(row=>matches(row,row.codigo_productor)))return true
+  if(scope==='parcela'&&data.parcelas.some(row=>matches(row,row.codigo_parcela)))return true
+  return pending.some(t=>t.data.kind==='survey'&&(scope==='productor'?
+   matches(t.data.value.productor,t.data.value.productor.codigo_productor):
+   matches(t.data.value.parcela,t.data.value.parcela.codigo_parcela)))
+ }
  return <Shell><div className="workspace-toolbar" aria-label="Estado del dispositivo">
   <div className="workspace-toolbar__status">
    <span className={'tag connection '+(online?'':'offline')}>{online?<Wifi size={15} aria-hidden="true"/>:<CloudOff size={15} aria-hidden="true"/>}{online?'En línea':'Sin conexión'}</span>
@@ -133,7 +144,7 @@ function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
   if(conflict)setNotice('Estás viendo la copia de este dispositivo. Vuelve al tablero y usa Revisar diferencias para compararla sin perderla.')
   openForm(x,fix)
  }}>{fix?'Ir a corregir':'Abrir copia local'}</button>}<button className="secondary" onClick={()=>{if(window.confirm('¿Descartar el cambio pendiente de este dispositivo?'))void removePending(uid,t.id)}}>Descartar</button></div></div>})}</section>}
- {form?<SurveyForm key={form.evaluacion.id} initial={form} initialIssue={formIssue} territorios={combined.territorios.filter(t=>t.activo!==false||t.id===form.productor.territorio_id)} equivalencias={combined.equivalencias} role={role} online={online} catalogReady={catalogReady} onRefreshTerritory={refresh} onOpenCatalogs={role==='coordinador'?()=>setCatalogs(true):undefined} onClose={()=>openForm(null)} onSave={save}/>:
+ {form?<SurveyForm key={form.evaluacion.id} initial={form} initialIssue={formIssue} territorios={combined.territorios.filter(t=>t.activo!==false||t.id===form.productor.territorio_id)} equivalencias={combined.equivalencias} role={role} online={online} catalogReady={catalogReady} codeTaken={codeTaken} onRefreshTerritory={refresh} onOpenCatalogs={role==='coordinador'?()=>setCatalogs(true):undefined} onClose={()=>openForm(null)} onSave={save}/>:
  <Dashboard datos={combined} onNew={()=>openForm(nuevo())} onEdit={(n:Parcela,t:TipoEvaluacion)=>{const local=pending.find(q=>!q.blocked&&q.data.kind==='survey'&&q.data.value.parcela.id===n.id&&q.data.value.evaluacion.tipo_evaluacion===t);if(local?.data.kind==='survey'){openForm(local.data.value);return}const p=combined.productores.find(p=>p.id===n.productor_id),s=combined.evaluaciones.find(x=>x.parcela_id===n.id&&x.tipo_evaluacion===t);if(p)openForm(nuevo(p,n,t,s))}} onPromote={(parcela,stage)=>setPromotion({parcela,stage})}/>}
  {promotion&&<Advancement parcela={promotion.parcela} start={promotion.stage} onClose={()=>setPromotion(null)} onSave={async v=>{await queueEvidence(uid,v);setNotice('Evidencia guardada en el dispositivo. Se sincronizará al conectar.');void sync(uid).catch(e=>setError(message(e)))}}/>}
  {reviewId&&<ConflictDialog key={reviewId} id={reviewId} uid={uid} territorios={combined.territorios} onClose={()=>setReviewId(null)} onPrepare={(x,expected)=>{setReviewId(null);openForm(x,null,expected);setNotice('Abriste el formulario revisado. No se ha enviado nada. Confirma los datos y guarda cuando estén listos.')}}/>}
