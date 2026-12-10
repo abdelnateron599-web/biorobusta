@@ -77,3 +77,7 @@ aplica también esta ampliación al final.
 - Abre la ficha de una finca y elige **Ver informe de finca**. La vista de una página compara los cortes validados; los datos faltantes no se convierten en cero. **Imprimir / guardar PDF** no envía ni comparte el informe.
 - En **Postcosecha y beneficio** y **Comercialización**, el detalle parcial no sustituye el monto previamente registrado. Confirma que el desglose cubre todo el rubro solo cuando corresponda. Los montos ya perdidos en versiones anteriores no se reconstruyen ni se rellenan automáticamente.
 - Para esta versión aplica [proteccion-totales.sql](proteccion-totales.sql) después de `perfil-productor.sql` y **antes** de publicar el nuevo frontend. La migración no reescribe expedientes. Comprueba el esquema y el guardado con registros ficticios en un entorno aislado (`npm run test:sql`), incluyendo una edición desde un cliente anterior. Recarga la app con conexión al finalizar el despliegue; no borres los datos del navegador si hay cambios pendientes.
+
+### Sexo del productor (opcional)
+
+Aplica [sexo-productor.sql](sexo-productor.sql) después de `proteccion-totales.sql` y antes de publicar el formulario. El campo se puede dejar vacío o registrar «Prefiero no responder». No se modifica ningún registro anterior ni se añade el dato a la vista pública o al informe imprimible.

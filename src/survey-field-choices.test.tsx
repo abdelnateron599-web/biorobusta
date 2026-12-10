@@ -2,7 +2,8 @@ import {RecordCodeField,canonicalRecordCode,firstDuplicateLotCode,readRecordNumb
 import {renderToStaticMarkup} from 'react-dom/server'
 import {describe,expect,it} from 'vitest'
 import {ActivityChoices,ConnectionChoices,LegalDocumentChoices,SalesChoices,activityChoiceState,connectionState,reorderChoice,salesChoiceState,saveActivities,saveChannels,saveLegalDocuments,saveMarkets,toggleChoice} from './components/SurveyFieldChoices'
-import {ESLABONES} from './types'
+import {SurveyForm} from './components/SurveyForm'
+import {ESLABONES,SEXO_PRODUCTOR_LABEL} from './types'
 import {nuevo,validar} from './validation'
 
 describe('preguntas estructuradas de la validación de campo',()=>{
@@ -84,5 +85,23 @@ describe('nomenclatura fija con números ingresados en campo',()=>{
   const lots=['LOTE-XYZ','LOT-006','LOT-6'].map((code,i)=>({code,id:String(i),route:'natural' as const,weights:{}}))
   expect(firstDuplicateLotCode(lots)?.field).toBe('codigo_lote_2')
   expect(firstDuplicateLotCode(lots.slice(0,2))).toBeNull()
+ })
+})
+
+
+describe('sexo del productor declarado voluntariamente',()=>{
+ const form=(initial=nuevo())=>renderToStaticMarkup(<SurveyForm initial={initial} territorios={[]} equivalencias={[]} onSave={async()=>{}} onClose={()=>{}}/>)
+ it('ofrece opciones inclusivas pero no selecciona ninguna al abrir un registro nuevo o anterior sin dato',()=>{
+  const html=form()
+  expect(html).toContain('Sexo (opcional)')
+  const field=html.match(/data-survey-field="sexo"[^>]*>(.*?)<\/select>/)?.[1]
+  expect(field).toContain('<option value="" selected="">')
+  expect(field).not.toContain('required')
+  for(const [key,label] of Object.entries(SEXO_PRODUCTOR_LABEL))expect(field).toContain('<option value="'+key+'">'+label+'</option>')
+ })
+ it('muestra la respuesta ya guardada, incluso cuando se declinó responder',()=>{
+  const record=nuevo()
+  record.productor.sexo='prefiere_no_responder'
+  expect(form(record)).toContain('<option value="prefiere_no_responder" selected="">Prefiero no responder</option>')
  })
 })

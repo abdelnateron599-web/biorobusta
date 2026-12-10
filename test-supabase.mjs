@@ -35,6 +35,9 @@ try {
   const financialMigration=await fs.readFile(new URL('./proteccion-totales.sql',import.meta.url),'utf8');
   await pg.exec(financialMigration);
   await pg.exec(financialMigration);
+  const sexMigration=await fs.readFile(new URL('./sexo-productor.sql',import.meta.url),'utf8');
+  await pg.exec(sexMigration);
+  await pg.exec(sexMigration);
   const fieldSurvey = {
     answers:{otros_insumos_finca:['Semillas o plantones'],otros_insumos_detalle:null,
       canales_venta:['directo','asociacion'],canal_venta_otro:null,mercados_venta:['local','nacional'],
@@ -72,6 +75,23 @@ try {
     await pg.query(`insert into public.parcelas_biorural(id,productor_id,codigo_parcela) values ($1,$2,$3)`,[id(20+n),id(10+n),'BIO-P00'+n]);
   };
   await create(1);
+  const readSex=async()=>(await one('select sexo from public.productores where id=$1',[id(11)])).sexo;
+  assert.equal(await readSex(),null);
+  for(const sex of ['femenino','masculino','intersexual','otra_respuesta','prefiere_no_responder']){
+    await pg.query('update public.productores set sexo=$1 where id=$2',[sex,id(11)]);
+    assert.equal(await readSex(),sex);
+  }
+  await fail(()=>pg.query('update public.productores set sexo=$1 where id=$2',['texto libre',id(11)]),'23514');
+  await pg.query('update public.productores set nombre_completo=$1 where id=$2',['Dato ficticio 1',id(11)]);
+  assert.equal(await readSex(),'prefiere_no_responder');
+  await assume('anon');
+  await fail(()=>one('select sexo from public.productores'),'42501');
+  assert.doesNotMatch(JSON.stringify((await one('select public.resumen_publico() p')).p),/"sexo"|prefiere_no_responder/);
+  await assume('authenticated',id(3));
+  assert.equal(await one('select sexo from public.productores where id=$1',[id(11)]),undefined);
+  await assume('authenticated',id(2));
+  await pg.query('update public.productores set sexo=null where id=$1',[id(11)]);
+  assert.equal(await readSex(),null);
   const start={parcela_id:id(21),tipo_evaluacion:'inicial',estado_validacion:'validado',fecha_levantamiento:'2026-12-09',
     unidad_original:'Lata ensayo',tipo_cafe_original:'cereza',cantidad_original:100,
     destino_venta_cereza_qq:6,destino_procesamiento_qq:4,destino_consumo_hogar_qq:0,destino_semilla_otros_qq:0,destino_perdidas_qq:0,cafe_comprado_terceros_qq:9,eslabon_actual:'1_produccion_primaria',
