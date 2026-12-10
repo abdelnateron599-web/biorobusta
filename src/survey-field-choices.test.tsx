@@ -144,3 +144,13 @@ it('análisis de suelo diferencia Nunca de una pregunta sin respuesta y un No an
  x.evaluacion.analisis_suelo_nunca=true
  expect(field()).toContain('<option value="nunca" selected="">')
 })
+
+it('admite barreras muertas y vivas juntas como prácticas independientes',()=>{
+ const x=nuevo()
+ const form=()=>renderToStaticMarkup(<SurveyForm initial={x} initialIssue={{paso:3,error:''}} territorios={[]} equivalencias={[]} onSave={async()=>{}} onClose={()=>{}}/>)
+ expect(form()).toMatch(/type="checkbox"\/>Barreras muertas/)
+ x.evaluacion.conservacion_finca=['Barreras vivas','Barreras muertas']
+ const html=form()
+ expect(html).toMatch(/type="checkbox" checked=""\/>Barreras vivas/)
+ expect(html).toMatch(/type="checkbox" checked=""\/>Barreras muertas/)
+})
