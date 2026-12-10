@@ -225,6 +225,9 @@ try {
   assert.equal(suelo.analisis_suelo_nunca,null);
   suelo=await put(id(73),4,{analisis_suelo_12m:false});
   assert.equal(suelo.analisis_suelo_nunca,null);
+  const conservacion=['Barreras vivas','Barreras muertas'];
+  suelo=await put(id(73),5,{conservacion_finca:conservacion});
+  assert.deepEqual(suelo.conservacion_finca,conservacion);
   await put(id(71),0,{parcela_id:id(22),tipo_evaluacion:'final',costos_desglose:{insumos:10,procesamiento_secado:150,empaque:40,transporte:20},ingresos_ventas_total:1000,destino_venta_cereza_qq:2});
   let fin=await put(id(71),1,{encuesta_v2:enc(),costos_desglose:{insumos:10,procesamiento_secado:180,empaque:null,transporte:20},ingresos_ventas_total:400});
   assert.equal(fin.costo_monetario_total,220);assert.equal(fin.ingresos_ventas_total,1000);

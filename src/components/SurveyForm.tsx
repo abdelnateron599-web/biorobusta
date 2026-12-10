@@ -203,7 +203,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
     onChange={q=>evalPatch({analisis_suelo_12m:q===null?null:q==='si',analisis_suelo_nunca:q==='nunca'?true:null})}/>
    {ev('rango_sombra','Rango de sombra','select',['0%','1-25%','26-50%','51-75%','76-100%',['no_sabe','No sabe']])}
    {ev('especies_sombra','Especies de sombra','list')}{ev('plagas_principales','Principales plagas','list')}{ev('enfermedades_principales','Principales enfermedades','list')}
-   <Choices label="Prácticas de conservación de la finca" val={e.conservacion_finca??[]} options={['Barreras vivas','Curvas de nivel','Coberturas','Terrazas']} onChange={q=>evalPatch({conservacion_finca:q})}/>
+   <Choices label="Prácticas de conservación de la finca" val={e.conservacion_finca??[]} options={['Barreras vivas','Barreras muertas','Curvas de nivel','Coberturas','Terrazas']} onChange={q=>evalPatch({conservacion_finca:q})}/>
    {extra('clima_ultimo_anio','¿Qué cambios en el clima notó en el último año?','memo')}
    <Choices label="Fuentes de agua en la finca" val={Array.isArray(v.answers.fuentes_agua)?v.answers.fuentes_agua:[]} options={['Quebradas','Nacientes','Ríos','Ojos de agua']} onChange={q=>vPatch({answers:{...v.answers,fuentes_agua:q,...(!q.length?{proteccion_agua:null}:{})}})}/>
    {Array.isArray(v.answers.fuentes_agua)&&v.answers.fuentes_agua.length>0&&extra('proteccion_agua','¿Cómo protege cada fuente de agua?','memo')}
