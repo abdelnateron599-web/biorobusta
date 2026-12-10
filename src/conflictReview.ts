@@ -17,6 +17,10 @@ function normalized(value:unknown):unknown {
  return value
 }
 export const sameSurveyValue=(a:unknown,b:unknown)=>JSON.stringify(normalized(a))===JSON.stringify(normalized(b))
+const sueloKeys=['analisis_suelo_12m','analisis_suelo_nunca'] as const
+const sueloChoice='evaluacion:analisis_suelo'
+const soilAnswer=(e:Evaluacion)=>e.analisis_suelo_12m===true?'Sí, en los últimos 12 meses':e.analisis_suelo_12m===false&&e.analisis_suelo_nunca===true?'Nunca ha hecho análisis de suelo':e.analisis_suelo_12m===false?'No en los últimos 12 meses':null
+const isSoilKey=(key:string)=>sueloKeys.some(k=>k===key)
 const finances=['costos_desglose','costo_monetario_total','ingresos_ventas_total','encuesta_v2'] as const
 const financeName='conciliacion_financiera'
 const financeChoice='evaluacion:'+financeName
@@ -61,7 +65,7 @@ export function getReviewFields(x:Expediente,remote:SurveyRemote):ReviewField[]{
   const pendingPhoto=scope==='evaluacion'&&!!x.fotoRegistro
   const keys=Object.keys(x[scope]);if(pendingPhoto&&!keys.includes('foto_registro'))keys.push('foto_registro')
   const rows:ReviewField[]=keys.flatMap(key=>{
-   if(excluded[scope].has(key)||finance&&finances.some(k=>k===key))return []
+   if(excluded[scope].has(key)||scope==='evaluacion'&&isSoilKey(key)||finance&&finances.some(k=>k===key))return []
    const local=pendingPhoto&&key==='foto_registro'?'Nueva foto pendiente':row(x[scope])[key],actual=row(remoteRow)[key]
    // An absent optional column means this version of the app didn't edit it.
    if(local===undefined||(scope==='evaluacion'&&key==='encuesta_v2'
@@ -72,6 +76,13 @@ export function getReviewFields(x:Expediente,remote:SurveyRemote):ReviewField[]{
   // A choice applies to official amounts and the source data that determines them.
   // Picking a total without its linked breakdown could reintroduce a silent overwrite.
   if(finance)rows.push({id:financeChoice,scope,key:financeName,local:financeSnapshot(x.evaluacion),actual:financeSnapshot(remoteRow as Evaluacion)})
+  if(scope==='evaluacion'){
+   const current=remoteRow as Evaluacion
+   // A client without the new field can preserve «Nunca», but not silently replace it with «No».
+   const soilLocal=soilAnswer({...x.evaluacion,analisis_suelo_nunca:x.evaluacion.analisis_suelo_nunca===undefined&&x.evaluacion.analisis_suelo_12m===false?current.analisis_suelo_nunca:x.evaluacion.analisis_suelo_nunca})
+   const actual=soilAnswer(current)
+   if(soilLocal!==actual)rows.push({id:sueloChoice,scope,key:'analisis_suelo',local:soilLocal,actual})
+  }
   return rows
  })
 }
@@ -88,7 +99,7 @@ export function stageConflictReview(x:Expediente,remote:SurveyRemote,choices:Rec
   const next={...other}
   if(modified){
    for(const [key,value] of Object.entries(x[scope])){
-    if(value===undefined||excluded[scope].has(key)||choices[scope+':'+key]==='actual'||scope==='evaluacion'&&finances.some(k=>k===key)&&choices[financeChoice]==='actual')continue
+    if(value===undefined||excluded[scope].has(key)||choices[scope+':'+key]==='actual'||scope==='evaluacion'&&(finances.some(k=>k===key)&&choices[financeChoice]==='actual'||isSoilKey(key)&&choices[sueloChoice]==='actual'))continue
     row(next)[key]=structuredClone(value)
    }
    if(scope==='evaluacion')row(next).estado_validacion=x.evaluacion.estado_validacion

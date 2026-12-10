@@ -132,3 +132,15 @@ describe('plantas renovadas por años desde la renovación',()=>{
   }
  })
 })
+
+
+it('análisis de suelo diferencia Nunca de una pregunta sin respuesta y un No anterior',()=>{
+ const x=nuevo()
+ const field=()=>renderToStaticMarkup(<SurveyForm initial={x} initialIssue={{paso:3,error:''}} territorios={[]} equivalencias={[]} onSave={async()=>{}} onClose={()=>{}}/>).match(/data-survey-field="analisis_suelo_12m"[^>]*>(.*?)<\/select>/)?.[1]
+ expect(field()).toContain('<option value="" selected="">')
+ expect(field()).toContain('<option value="nunca">Nunca ha hecho análisis de suelo</option>')
+ x.evaluacion.analisis_suelo_12m=false
+ expect(field()).toContain('<option value="no" selected="">')
+ x.evaluacion.analisis_suelo_nunca=true
+ expect(field()).toContain('<option value="nunca" selected="">')
+})
