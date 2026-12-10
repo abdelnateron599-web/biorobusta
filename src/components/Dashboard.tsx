@@ -3,6 +3,7 @@ import { ArrowRight, ClipboardList, Coffee, Leaf, Plus, Search, ShieldCheck, Sli
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { db } from '../supabaseClient'
 import {OriginHero} from './OriginHero'
+import {FarmReportButton} from './FarmReport'
 import { routes,routeLabel,stageTotal } from '../surveyV2'
 import type { DatosProyecto, Equivalencia, Eslabon, Evaluacion, Parcela, TipoEvaluacion } from '../types'
 
@@ -248,6 +249,7 @@ function Detail({ row, equivalencias, onClose, onEdit, onPromote }: { row: Row; 
         </div>
         <button type="button" aria-label="Cerrar expediente" className="secondary" onClick={() => dialog.current?.close()}><X size={19} /></button>
       </header>
+      <div className="mb-4"><FarmReportButton productor={row.productor} parcela={row.parcela} inicial={row.inicial} final={row.final} eslabon={row.eslabon}/></div>
       <div className="grid gap-3 sm:grid-cols-2">{panel('inicial')}{panel('final')}</div><div className="my-3 grid gap-3 sm:grid-cols-2">{row.inicial&&<AuditHistory evaluacion={row.inicial.id}/>} {row.final&&<AuditHistory evaluacion={row.final.id}/>}</div>
       <section className="drawer-surface mt-5 rounded-xl p-4">
         <h4 className="font-semibold">Seguimiento continuo</h4>
@@ -274,6 +276,13 @@ function Detail({ row, equivalencias, onClose, onEdit, onPromote }: { row: Row; 
       </section>
     </div>
   </dialog>
+}
+
+export function ExpedienteDrawer({datos,parcelaId,onClose,onEdit,onPromote}:Pick<Props,'datos'|'onEdit'|'onPromote'>&{parcelaId:string;onClose:()=>void}){
+ const rows=useRows(datos)
+ const row=rows.find(x=>x.parcela.id===parcelaId)
+ if(!row)return null
+ return <Detail key={row.parcela.id} row={row} equivalencias={datos.equivalencias} onClose={onClose} onEdit={onEdit} onPromote={onPromote}/>
 }
 
 export function Dashboard({ datos, onEdit, onPromote, onNew }: Props) {

@@ -14,7 +14,7 @@ const fields:Record<string,string>={
  destino_procesamiento_qq:'Cereza enviada a procesamiento (qq)',cosecha_cereza_qq:'Cosecha de cereza (qq)',
  cantidad_original:'Cantidad en la unidad original',costo_monetario_total:'Costo total',ingresos_ventas_total:'Ingresos por ventas',
 }
-const labelFor=(key:string)=>fields[key]??key.replaceAll('_',' ').replace(/^./,letter=>letter.toUpperCase())
+const labelFor=(key:string)=>key==='conciliacion_financiera'?'Cuestionario y montos financieros (se conservan juntos)':fields[key]??key.replaceAll('_',' ').replace(/^./,letter=>letter.toUpperCase())
 const msg=(e:unknown)=>typeof e==='object'&&e&&'message' in e?String(e.message):'No se pudo consultar el expediente.'
 function show(f:ReviewField,value:unknown,territorios:Territorio[]){
  if(value===null||value===undefined||value==='')return 'Sin dato'
