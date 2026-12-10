@@ -1,3 +1,4 @@
+import {MAX_PLANTAS_POR_RANGO,RANGOS_SIEMBRA,conteoPlantas,resumenSiembras} from '../siembras'
 import {useLayoutEffect,useRef,useState} from 'react'
 import {ArrowLeft,ArrowRight,Check,ChevronDown,LocateFixed,Save} from 'lucide-react'
 import {SEXO_PRODUCTOR_LABEL,type Equivalencia,type Estado,type Evaluacion,type NivelEstudios,type Expediente,type Territorio,type Rol} from '../types'
@@ -66,7 +67,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
  const deviceList=Array.isArray(technology.dispositivos)?technology.dispositivos:[]
  const cost=(key:string,label:string)=><Field key={key} label={label} kind="number" val={e.costos_desglose?.[key]??null} onChange={n=>evalPatch({costos_desglose:{...e.costos_desglose,[key]:n as number|null}})}/>
  const density=h.distancia_hileras_m&&h.distancia_plantas_m?10000/(h.distancia_hileras_m*h.distancia_plantas_m):null
- const plants=h.plantas_0_2_anios+h.plantas_3_5_anios+h.plantas_6_10_anios+h.plantas_11_15_anios+h.plantas_mas_15_anios
+ const plants=resumenSiembras(h)
  const wholeUnit=String(v.answers.cereza_unidad??e.unidad_original??'Quintal')
  const wholeAmount=typeof v.answers.cereza_cantidad==='number'?v.answers.cereza_cantidad:null
  const captureWhole=(amount:number|null,unit:string)=>{
@@ -166,7 +167,24 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
    {(technology.reuniones==='Sí'||technology.reuniones==='Con ayuda')&&<Choices label="Plataformas que utiliza" options={['Zoom','Google Meet','Microsoft Teams','WhatsApp','Otra']} val={Array.isArray(technology.plataformas)?technology.plataformas:[]} onChange={q=>tech('plataformas',q)}/>}
    {([['encuestas','¿Sabe llenar encuestas digitales?'],['qr','¿Sabe escanear códigos QR?'],['mensajes','WhatsApp: enviar mensajes'],['llamadas','WhatsApp: hacer llamadas de voz'],['videollamadas','WhatsApp: hacer videollamadas']] as const).map(([key,label])=><Field key={key} label={label} val={technology[key]??null} kind="select" opts={skills} onChange={q=>tech(key,q)}/>)}</Section></>,
   <><Section title="Finca y hectárea testigo"><RecordCodeField prefix="PAR" label="Código de parcela" value={h.codigo_parcela} {...checks('codigo_parcela')} onChange={q=>master('parcela','codigo_parcela',q)}/>{m('parcela','nombre_finca','Nombre de finca')}{m('parcela','superficie_total_finca_ha',undefined,'number')}{m('parcela','superficie_total_cafe_ha',undefined,'number')}<p className="sm:col-span-2 rounded-xl bg-emerald-50 p-3">Área intervenida: <strong>1.00 ha</strong>, separada de la superficie total.</p>{fieldMapped('latitud',-90,90)}{fieldMapped('longitud',-180,180)}<Field {...checks('altitud_m')} label="Altitud (metros sobre el nivel del mar)" kind="number" val={h.altitud_m??null} min={-500} max={9000} onChange={q=>master('parcela','altitud_m',q)}/><div className="sm:col-span-2"><button className="secondary" type="button" onClick={captureGPS}><LocateFixed size={16}/> Capturar ubicación actual</button> <span aria-live="polite">{gps}</span></div></Section>
-   <Section title="Siembra y servicios">{m('parcela','distancia_hileras_m',undefined,'number')}{m('parcela','distancia_plantas_m',undefined,'number')}{([['plantas_0_2_anios','Plantas de 0 a 2 años'],['plantas_3_5_anios','Plantas de 3 a 5 años'],['plantas_6_10_anios','Plantas de 6 a 10 años'],['plantas_11_15_anios','Plantas de 11 a 15 años'],['plantas_mas_15_anios','Plantas de más de 15 años']] as const).map(([k,l])=><Field key={k} {...checks(k)} label={l} val={h[k]} kind="number" integer onChange={v=>master('parcela',k,v??0)}/>)}<p className="sm:col-span-2 rounded-xl bg-emerald-50 p-3">Densidad teórica: <strong>{density?fmt(density)+' plantas/ha':'sin distancias'}</strong>. Declaradas: <strong>{fmt(plants)}</strong>. Mayores de dos años: <strong>{fmt(plants-h.plantas_0_2_anios)}</strong>.</p>{[['agua_potable','Agua potable'],['energia_electrica','Energía eléctrica'],['camino_transitable','Camino transitable']].map(([k,l])=>k&&l&&<Field key={k} label={l} val={h.servicios_basicos[k]??null} kind="bool" onChange={v=>master('parcela','servicios_basicos',{...h.servicios_basicos,[k]:v})}/>)}</Section></>,
+   <Section title="Siembra y servicios">{m('parcela','distancia_hileras_m',undefined,'number')}{m('parcela','distancia_plantas_m',undefined,'number')}<div className="sm:col-span-2 min-w-0 space-y-3">
+    <div>
+     <h3 className="font-semibold">Plantas por rango de años</h3>
+     <p className="text-sm text-slate-700">Sin renovar: años desde la siembra. <strong>R = Renovadas:</strong> años desde la última renovación. Cuenta cada planta en una sola columna.</p>
+     <p className="mt-1 text-sm text-slate-700">Si una planta ya estaba contada en la siembra, réstala de ese rango antes de sumarla en R.</p>
+    </div>
+    <div className="grid min-w-0 gap-2">
+     {RANGOS_SIEMBRA.map(([s,r,label])=><fieldset key={s} className="min-w-0 rounded-xl border border-emerald-900/15 bg-white/60 px-3 pb-3">
+      <legend className="px-1 text-sm font-semibold">{label}</legend>
+      <div className="grid min-w-0 grid-cols-2 gap-2">
+       <Field {...checks(s)} label="Sin renovar" val={h[s]??null} kind="number" integer max={MAX_PLANTAS_POR_RANGO} onChange={v=>master('parcela',s,v??0)}/>
+       <Field {...checks(r)} label="Renovadas (R)" val={h[r]??null} kind="number" integer max={MAX_PLANTAS_POR_RANGO} onChange={v=>master('parcela',r,v)}/>
+      </div>
+      <p className="mt-2 text-right text-sm tabular-nums">Subtotal: <strong>{fmt(conteoPlantas(h[s])+conteoPlantas(h[r]))}</strong></p>
+     </fieldset>)}
+    </div>
+    <p className="rounded-xl bg-emerald-50 p-3 tabular-nums" aria-live="polite">Total declarado: <strong>{fmt(plants.declaradas)} plantas</strong> · R: <strong>{plants.renovadas===null?'sin dato':fmt(plants.renovadas)}</strong><br/>Densidad teórica: <strong>{density?fmt(density)+' plantas/ha':'sin distancias'}</strong>.</p>
+   </div>{[['agua_potable','Agua potable'],['energia_electrica','Energía eléctrica'],['camino_transitable','Camino transitable']].map(([k,l])=>k&&l&&<Field key={k} label={l} val={h.servicios_basicos[k]??null} kind="bool" onChange={v=>master('parcela','servicios_basicos',{...h.servicios_basicos,[k]:v})}/>)}</Section></>,
   <Section title="Insumos y costos">
    {ev('tipo_abono','Tipo de abono','select',[['ninguno','Ninguno'],['organico','Orgánico'],['quimico','Químico'],['ambos','Ambos']])}
    {(e.tipo_abono==='organico'||e.tipo_abono==='ambos')&&<Field label="Abonos orgánicos usados" val={e.detalle_abonos?.organicos??null} onChange={q=>evalPatch({detalle_abonos:{...e.detalle_abonos,organicos:String(q??'')}})}/>}

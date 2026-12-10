@@ -92,6 +92,23 @@ try {
   await assume('authenticated',id(2));
   await pg.query('update public.productores set sexo=null where id=$1',[id(11)]);
   assert.equal(await readSex(),null);
+  await pg.query('update public.parcelas_biorural set plantas_0_2_anios=200 where id=$1',[id(21)]);
+  await pg.exec('reset role');
+  const plantMigration=await fs.readFile(new URL('./plantas-renovadas.sql',import.meta.url),'utf8');
+  await pg.exec(plantMigration);
+  await pg.exec(plantMigration);
+  await assume('authenticated',id(2));
+  const counts=()=>one('select plantas_0_2_anios as siembra,renovadas_0_2_anios as renovadas,plantas_0_2_anios+coalesce(renovadas_0_2_anios,0) as subtotal from public.parcelas_biorural where id=$1',[id(21)]);
+  assert.deepEqual(await counts(),{siembra:200,renovadas:null,subtotal:200});
+  await pg.query('update public.parcelas_biorural set renovadas_0_2_anios=50 where id=$1',[id(21)]);
+  assert.deepEqual(await counts(),{siembra:200,renovadas:50,subtotal:250});
+  await fail(()=>pg.query('update public.parcelas_biorural set renovadas_11_15_anios=-1 where id=$1',[id(21)]),'23514');
+  await fail(()=>pg.query('update public.parcelas_biorural set renovadas_mas_15_anios=100001 where id=$1',[id(21)]),'23514');
+  await pg.query('update public.parcelas_biorural set nombre_finca=$2 where id=$1',[id(21),'Parcela ficticia']);
+  assert.equal((await counts()).renovadas,50);
+  await assume('anon');
+  await fail(()=>one('select renovadas_0_2_anios from public.parcelas_biorural'),'42501');
+  await assume('authenticated',id(2));
   const start={parcela_id:id(21),tipo_evaluacion:'inicial',estado_validacion:'validado',fecha_levantamiento:'2026-12-09',
     unidad_original:'Lata ensayo',tipo_cafe_original:'cereza',cantidad_original:100,
     destino_venta_cereza_qq:6,destino_procesamiento_qq:4,destino_consumo_hogar_qq:0,destino_semilla_otros_qq:0,destino_perdidas_qq:0,cafe_comprado_terceros_qq:9,eslabon_actual:'1_produccion_primaria',

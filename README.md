@@ -81,3 +81,7 @@ aplica también esta ampliación al final.
 ### Sexo del productor (opcional)
 
 Aplica [sexo-productor.sql](sexo-productor.sql) después de `proteccion-totales.sql` y antes de publicar el formulario. El campo se puede dejar vacío o registrar «Prefiero no responder». No se modifica ningún registro anterior ni se añade el dato a la vista pública o al informe imprimible.
+
+### Plantas renovadas por antigüedad
+
+Aplica [plantas-renovadas.sql](plantas-renovadas.sql) después de `sexo-productor.sql` y antes de publicar el formulario. En **Finca → Siembra y servicios**, R mide el tiempo desde la última renovación. Los recuentos son excluyentes y se suman. Los registros anteriores no se recalculan; R queda sin dato hasta que se informe. La métrica histórica `plantas_productivas_total` no se redefine: la antigüedad de una renovación no determina por sí sola la productividad.
