@@ -1,3 +1,4 @@
+import {MAX_PLANTAS_POR_RANGO,RANGOS_SIEMBRA} from './siembras'
 import type {Equivalencia,Evaluacion,Expediente,Parcela,Productor,TipoEvaluacion} from './types'
 export const destinos=['destino_venta_cereza_qq','destino_procesamiento_qq','destino_consumo_hogar_qq','destino_semilla_otros_qq','destino_perdidas_qq'] as const
 export const costos=['insumos','fertilizantes','control_plagas','mo_pagada','transporte','cosecha','procesamiento_secado','empaque','otros'] as const
@@ -77,8 +78,9 @@ export function validar(x:Expediente,catalogo:Equivalencia[],onlyStep?:number):S
  }
  if(check(1)){
   for(const k of ['distancia_hileras_m','distancia_plantas_m'] as const)if(outside(h[k],0.0005,100))return issue(1,k,'La distancia debe ser mayor de 0 y de hasta 100 metros.')
-  for(const k of ['plantas_0_2_anios','plantas_3_5_anios','plantas_6_10_anios','plantas_11_15_anios','plantas_mas_15_anios'] as const)
-   if(outside(h[k],0,100000,true))return issue(1,k,'Indica un número entero de plantas entre 0 y 100 000.')
+  for(const [sembradas,renovadas] of RANGOS_SIEMBRA)
+   for(const k of [sembradas,renovadas])
+    if(outside(h[k]??null,0,MAX_PLANTAS_POR_RANGO,true))return issue(1,k,'Indica un número entero de plantas entre 0 y 100 000.')
  }
  if(check(4)){
   if(e.unidad_original!==null||e.cantidad_original!==null||e.tipo_cafe_original!==null){

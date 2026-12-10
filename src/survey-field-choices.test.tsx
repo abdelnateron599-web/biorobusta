@@ -1,3 +1,4 @@
+import {RANGOS_SIEMBRA,resumenSiembras} from './siembras'
 import {RecordCodeField,canonicalRecordCode,firstDuplicateLotCode,readRecordNumber} from './components/SurveyControls'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {describe,expect,it} from 'vitest'
@@ -103,5 +104,31 @@ describe('sexo del productor declarado voluntariamente',()=>{
   const record=nuevo()
   record.productor.sexo='prefiere_no_responder'
   expect(form(record)).toContain('<option value="prefiere_no_responder" selected="">Prefiero no responder</option>')
+ })
+})
+
+describe('plantas renovadas por años desde la renovación',()=>{
+ it('suma 200 sembradas y 50 R en el subtotal y considera los otros rangos',()=>{
+  const x=nuevo()
+  Object.assign(x.parcela,{plantas_0_2_anios:200,renovadas_0_2_anios:50})
+  const html=renderToStaticMarkup(<SurveyForm initial={x} initialIssue={{paso:1,error:''}} territorios={[]} equivalencias={[]} onSave={async()=>{}} onClose={()=>{}}/>)
+  for(const [s,r,label] of RANGOS_SIEMBRA)for(const fragment of [s,r,label])expect(html).toContain(fragment)
+  expect(html).toContain('años desde la última renovación')
+  expect(html).toContain('Subtotal: <strong>250</strong>')
+  expect(html).toContain('250 plantas')
+  x.parcela.renovadas_6_10_anios=3
+  expect(resumenSiembras(x.parcela)).toEqual({declaradas:253,renovadas:53})
+ })
+ it('distingue legado sin dato de cero informado y localiza valores inválidos',()=>{
+  const x=nuevo()
+  Object.assign(x.parcela,{codigo_parcela:'PAR-001',nombre_finca:'Prueba',superficie_total_finca_ha:1,superficie_total_cafe_ha:1,plantas_0_2_anios:200})
+  expect(resumenSiembras(x.parcela)).toEqual({declaradas:200,renovadas:null})
+  x.parcela.renovadas_0_2_anios=0
+  expect(resumenSiembras(x.parcela)).toEqual({declaradas:200,renovadas:0})
+  expect(validar(x,[],1)).toBeNull()
+  for(const n of [-1,1.5,100001]){
+   x.parcela.renovadas_11_15_anios=n
+   expect(validar(x,[],1)).toMatchObject({paso:1,field:'renovadas_11_15_anios'})
+  }
  })
 })
