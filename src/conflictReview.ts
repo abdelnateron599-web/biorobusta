@@ -18,8 +18,16 @@ function normalized(value:unknown):unknown {
  return value
 }
 export const sameSurveyValue=(a:unknown,b:unknown)=>JSON.stringify(normalized(a))===JSON.stringify(normalized(b))
+const sexoKeys=['sexo','sexo_otro'] as const
+const sexoChoice='productor:sexo_declarado'
+const isSexoKey=(key:string)=>sexoKeys.some(k=>k===key)
+const sexoSnapshot=(p:Productor)=>({sexo:p.sexo??null,detalle:p.sexo==='otra_respuesta'?p.sexo_otro??null:null})
 const sueloKeys=['analisis_suelo_12m','analisis_suelo_nunca'] as const
 const sueloChoice='evaluacion:analisis_suelo'
+const ubicacionChoice='productor:ubicacion_territorial'
+const locationKeys=['territorio_id','territorio_manual'] as const
+const isLocationKey=(key:string)=>locationKeys.some(k=>k===key)
+const location=(p:Productor)=>({territorio_id:p.territorio_id,territorio_manual:p.territorio_manual??null})
 const soilAnswer=(e:Evaluacion)=>e.analisis_suelo_12m===true?'Sí, en los últimos 12 meses':e.analisis_suelo_12m===false&&e.analisis_suelo_nunca===true?'Nunca ha hecho análisis de suelo':e.analisis_suelo_12m===false?'No en los últimos 12 meses':null
 const isSoilKey=(key:string)=>sueloKeys.some(k=>k===key)
 const finances=['costos_desglose','costo_monetario_total','ingresos_ventas_total','encuesta_v2'] as const
@@ -68,7 +76,7 @@ export function getReviewFields(x:Expediente,remote:SurveyRemote):ReviewField[]{
   const pendingAttachments=scope==='evaluacion'?analysisSlots.filter(slot=>x.adjuntosAnalisis?.[slot]):[]
   for(const slot of pendingAttachments)if(!keys.includes(slot))keys.push(slot)
   const rows:ReviewField[]=keys.flatMap(key=>{
-   if(excluded[scope].has(key)||scope==='evaluacion'&&isSoilKey(key)||finance&&finances.some(k=>k===key))return []
+   if(excluded[scope].has(key)||scope==='productor'&&(isSexoKey(key)||isLocationKey(key))||scope==='evaluacion'&&isSoilKey(key)||finance&&finances.some(k=>k===key))return []
    const local=pendingPhoto&&key==='foto_registro'?'Nueva foto pendiente':pendingAttachments.some(slot=>slot===key)?'Nuevo adjunto pendiente':row(x[scope])[key],actual=row(remoteRow)[key]
    // An absent optional column means this version of the app didn't edit it.
    if(local===undefined||(scope==='evaluacion'&&key==='encuesta_v2'
@@ -76,6 +84,20 @@ export function getReviewFields(x:Expediente,remote:SurveyRemote):ReviewField[]{
      :sameSurveyValue(local,actual)))return []
    return [{id:scope+':'+key,scope,key,local,actual}]
   })
+  if(scope==='productor'&&x.productor.sexo!==undefined){
+   const current=remoteRow as Productor
+   const local=sexoSnapshot({...x.productor,sexo_otro:x.productor.sexo_otro===undefined&&x.productor.sexo===current.sexo?current.sexo_otro:x.productor.sexo_otro})
+   const actual=sexoSnapshot(current)
+   if(!sameSurveyValue(local,actual))rows.push({id:sexoChoice,scope,key:'sexo_declarado',local,actual})
+  }
+  if(scope==='productor'){
+   const current=remoteRow as Productor
+   // A client predating the manual column must not implicitly clear an existing manual address.
+   const local=location(x.productor.territorio_manual===undefined&&!x.productor.territorio_id
+    ?{...x.productor,territorio_manual:current.territorio_manual}:x.productor)
+   const actual=location(current)
+   if(!sameSurveyValue(local,actual))rows.push({id:ubicacionChoice,scope,key:'ubicacion_territorial',local,actual})
+  }
   // A choice applies to official amounts and the source data that determines them.
   // Picking a total without its linked breakdown could reintroduce a silent overwrite.
   if(finance)rows.push({id:financeChoice,scope,key:financeName,local:financeSnapshot(x.evaluacion),actual:financeSnapshot(remoteRow as Evaluacion)})
@@ -102,9 +124,18 @@ export function stageConflictReview(x:Expediente,remote:SurveyRemote,choices:Rec
   const next={...other}
   if(modified){
    for(const [key,value] of Object.entries(x[scope])){
-    if(value===undefined||excluded[scope].has(key)||choices[scope+':'+key]==='actual'||scope==='evaluacion'&&(finances.some(k=>k===key)&&choices[financeChoice]==='actual'||isSoilKey(key)&&choices[sueloChoice]==='actual'))continue
+    if(value===undefined||excluded[scope].has(key)||scope==='productor'&&(isSexoKey(key)||isLocationKey(key)&&choices[ubicacionChoice]==='actual')||choices[scope+':'+key]==='actual'||scope==='evaluacion'&&(finances.some(k=>k===key)&&choices[financeChoice]==='actual'||isSoilKey(key)&&choices[sueloChoice]==='actual'))continue
     row(next)[key]=structuredClone(value)
    }
+   const sexChange=differences.find(f=>f.id===sexoChoice)
+   if(scope==='productor'&&x.productor.sexo!==undefined&&(!stale(x,remote,scope)||choices[sexoChoice]==='local')){
+    const remoteProducer=other as Productor
+    const {sexo,detalle}=sexChange
+     ?sexChange.local as ReturnType<typeof sexoSnapshot>
+     :sexoSnapshot({...x.productor,sexo_otro:x.productor.sexo_otro===undefined&&x.productor.sexo===remoteProducer.sexo?remoteProducer.sexo_otro:x.productor.sexo_otro})
+    Object.assign(next,{sexo,sexo_otro:detalle})
+   }
+   if(scope==='productor'&&choices[ubicacionChoice]==='local')row(next).territorio_manual=x.productor.territorio_manual??null
    if(scope==='evaluacion')row(next).estado_validacion=x.evaluacion.estado_validacion
   }
   if(scope==='productor')staged.productor=next as Productor
