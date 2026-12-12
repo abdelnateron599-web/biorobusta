@@ -10,13 +10,15 @@ export const ESLABON_LABEL:Record<Eslabon,string>={
 export const TIPOS_CAFE=['cereza','pergamino','oro','tostado'] as const
 export type TipoCafe=typeof TIPOS_CAFE[number]
 export type Territorio={id:string;distrito:string;corregimiento:string;comunidad:string;lugar_poblado:string;activo?:boolean}
+export type TerritorioManual={distrito:string;corregimiento:string;comunidad:string;lugar_poblado:string|null}
 export type Equivalencia={id:string;unidad_nombre:string;tipo_cafe:TipoCafe;factor_a_quintales:number;activo?:boolean;fuente?:string}
 export type NivelEstudios='sin_estudios'|'primaria'|'premedia'|'secundaria'|'universitario'|'maestria'|'doctorado'
 export const SEXO_PRODUCTOR_LABEL={
- femenino:'Femenino',masculino:'Masculino',intersexual:'Intersexual',otra_respuesta:'Otra respuesta',prefiere_no_responder:'Prefiero no responder',
+ femenino:'Femenino',masculino:'Masculino',otra_respuesta:'Otra respuesta',prefiere_no_responder:'Prefiero no responder',
 } as const
-export type SexoProductor=keyof typeof SEXO_PRODUCTOR_LABEL
-export type Productor={sexo?:SexoProductor|null;nivel_estudios?:NivelEstudios|null;tecnologia_v2?:Technology|null;id:string;codigo_productor:string;nombre_completo:string;telefono:string|null;correo:string|null;edad:number|null;anios_cultivando_robusta:number|null;territorio_id:string|null;pertenece_organizacion:boolean|null;organizacion_nombre:string|null;dependientes_economicos:number|null;created_at?:string;updated_at?:string}
+export type SexoProductor=keyof typeof SEXO_PRODUCTOR_LABEL|'intersexual' // Lectura de registros anteriores.
+export type TipoBeneficiario='directo'|'indirecto'
+export type Productor={tipo_beneficiario?:TipoBeneficiario|null;sexo?:SexoProductor|null;sexo_otro?:string|null;nivel_estudios?:NivelEstudios|null;tecnologia_v2?:Technology|null;id:string;codigo_productor:string;nombre_completo:string;telefono:string|null;correo:string|null;edad:number|null;anios_cultivando_robusta:number|null;territorio_id:string|null;territorio_manual?:TerritorioManual|null;pertenece_organizacion:boolean|null;organizacion_nombre:string|null;dependientes_economicos:number|null;created_at?:string;updated_at?:string}
 export type Parcela={renovadas_0_2_anios?:number|null;renovadas_3_5_anios?:number|null;renovadas_6_10_anios?:number|null;renovadas_11_15_anios?:number|null;renovadas_mas_15_anios?:number|null;altitud_m?:number|null;id:string;productor_id:string;codigo_parcela:string;nombre_finca:string;superficie_total_finca_ha:number|null;superficie_total_cafe_ha:number|null;area_intervenida_ha:number;latitud:number|null;longitud:number|null;distancia_hileras_m:number|null;distancia_plantas_m:number|null;plantas_0_2_anios:number;plantas_3_5_anios:number;plantas_6_10_anios:number;plantas_11_15_anios:number;plantas_mas_15_anios:number;plantas_productivas_total?:number;servicios_basicos:Record<string,boolean|null>;eslabon_actual:Eslabon|null;updated_at?:string}
 export type Evaluacion={
  encuesta_v2?:SurveyV2|null;foto_registro?:string|null;

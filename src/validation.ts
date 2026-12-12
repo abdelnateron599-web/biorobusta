@@ -1,7 +1,11 @@
+import {errorTerritorioManual} from './territorioManual'
 import {validBrix} from './analysisEvidence'
 import {MAX_PLANTAS_POR_RANGO,RANGOS_SIEMBRA} from './siembras'
 import type {Equivalencia,Evaluacion,Expediente,Parcela,Productor,TipoEvaluacion} from './types'
 export const destinos=['destino_venta_cereza_qq','destino_procesamiento_qq','destino_consumo_hogar_qq','destino_semilla_otros_qq','destino_perdidas_qq'] as const
+// El quintal del proyecto equivale a 100 lb; conservar la unidad canónica existente.
+export const librasAQuintales=(lb:number|null)=>lb===null?null:Math.round(lb/100*1e6)/1e6
+export const quintalesALibras=(qq:number|null)=>qq===null?null:Math.round(qq*100*1e4)/1e4
 export const costos=['insumos','fertilizantes','control_plagas','mo_pagada','transporte','cosecha','procesamiento_secado','empaque','otros'] as const
 export function cuadre(e:Evaluacion){
  const total=e.cosecha_cereza_qq
@@ -57,6 +61,7 @@ export function validar(x:Expediente,catalogo:Equivalencia[],onlyStep?:number):S
   if(p.codigo_productor==='PRO-'||!/^[A-Z0-9][A-Z0-9_-]{1,39}$/.test(p.codigo_productor))return issue(0,'codigo_productor','Indica el número después del prefijo PRO-.')
   if(!p.nombre_completo.trim()||p.nombre_completo.trim().length>220)return issue(0,'nombre_completo','Escribe el nombre completo del productor (hasta 220 caracteres).')
   if(p.telefono&&p.telefono.length>50)return issue(0,'telefono','Escribe un teléfono de hasta 50 caracteres.')
+  if(p.sexo_otro&&(p.sexo!=='otra_respuesta'||p.sexo_otro.length>240))return issue(0,'sexo_otro','Revisa el detalle de Otra respuesta (hasta 240 caracteres).')
   if(p.correo&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.correo))return issue(0,'correo','Revisa el correo electrónico.')
   if(outside(p.edad,0,125,true))return issue(0,'edad','Indica la edad en años enteros, entre 0 y 125.')
   if(outside(p.anios_cultivando_robusta,0,p.edad??125,true))return issue(0,'anios_cultivando_robusta','Los años cultivando robusta deben ser enteros y no superar la edad del productor.')
@@ -67,7 +72,12 @@ export function validar(x:Expediente,catalogo:Equivalencia[],onlyStep?:number):S
   const t=p.tecnologia_v2,respondeConexion=t?.conexion==='Sí'||t?.conexion==='Intermitente'
   if(final&&respondeConexion&&t?.horario_tipo==='otro'&&!(typeof t.horario==='string'&&t.horario.trim()))return issue(0,'horario','Indica el horario si seleccionaste «Otro horario».')
   if(final&&respondeConexion&&t?.horas_rango==='otra'&&typeof horas!=='number')return issue(0,'horas','Indica el estimado de horas si seleccionaste «Otra».')
-  if(final&&!p.territorio_id)return issue(0,'territorio','Selecciona el distrito, corregimiento, comunidad y lugar poblado del catálogo.')
+  if(p.territorio_manual){
+   if(p.territorio_id)return issue(0,'territorio','Elige una sola ubicación: del catálogo o escrita en esta ficha.')
+   const locationIssue=errorTerritorioManual(p.territorio_manual)
+   if(locationIssue)return issue(0,locationIssue.field,locationIssue.error)
+  }
+  if(final&&!p.territorio_id&&!p.territorio_manual)return issue(0,'territorio','Completa la ubicación del productor.')
   if(final&&!e.fecha_levantamiento)return issue(0,'fecha_levantamiento','Indica la fecha de levantamiento.')
  }
  if(check(1)){

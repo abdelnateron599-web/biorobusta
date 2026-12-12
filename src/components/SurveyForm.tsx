@@ -1,13 +1,15 @@
+import {limpiarTerritorioManual,LONGITUD_TERRITORIO,resolverTerritorio,claveTerritorio} from '../territorioManual'
 import {AnalysisAttachment} from './AnalysisAttachment'
 import type {AnalysisSlot} from '../analysisEvidence'
 import {MAX_PLANTAS_POR_RANGO,RANGOS_SIEMBRA,conteoPlantas,resumenSiembras} from '../siembras'
 import {useLayoutEffect,useRef,useState} from 'react'
 import {ArrowLeft,ArrowRight,Check,ChevronDown,LocateFixed,Save} from 'lucide-react'
-import {SEXO_PRODUCTOR_LABEL,type Equivalencia,type Estado,type Evaluacion,type NivelEstudios,type Expediente,type Territorio,type Rol} from '../types'
-import {cerezaDisponible,cuadre,destinos,destinosSinProceso,mensajeCuadre,validar,validarSuperficies,type SurveyIssue} from '../validation'
+import {SEXO_PRODUCTOR_LABEL,type Equivalencia,type Estado,type Evaluacion,type NivelEstudios,type Expediente,type Territorio,type TerritorioManual,type Rol} from '../types'
+import {cerezaDisponible,cuadre,destinos,librasAQuintales,quintalesALibras,destinosSinProceso,mensajeCuadre,validar,validarSuperficies,type SurveyIssue} from '../validation'
 import {Choices,RecordCodeField,CostsEditor,Field,firstDuplicateLotCode,LotsEditor,SalesEditor,Section,type Option,type Value} from './SurveyControls'
 import {ActivityChoices,ConnectionChoices,LegalDocumentChoices,SalesChoices} from './SurveyFieldChoices'
 import {HealthSurvey} from './HealthSurvey'
+import {InputApplication} from './InputApplication'
 import {cherryForProcessing,displayNumber,emptyV2,factorFor,FINANCIAL_FIELDS,money,normalizedQQ,reconcileFinancial,saveFactors,summarize,TOTAL_COST_CHOICE,validateV2,type Answer,type FinancialItem,type SurveyV2,type Technology} from '../surveyV2'
 import {db} from '../supabaseClient'
 const pasoNames=['Productor','Finca','Insumos','Manejo agronómico','Cosecha','Postcosecha y beneficio','Comercialización','Cierre']
@@ -22,7 +24,7 @@ const qs:Record<string,string>={
  mo_normal_familiar:'Normal · familiar',mo_normal_contratada:'Normal · contratada',mo_cosecha_familiar:'Cosecha · familiar',mo_cosecha_contratada:'Cosecha · contratada',jornales_familiares_sin_pago:'Jornales familiares sin pago',
  usa_epp:'¿Utiliza EPP?',capacitado_agroquimicos:'¿Capacitado para aplicar agroquímicos?',tiene_botiquin:'¿Tiene botiquín?',agua_potable_jornada:'¿Tiene agua potable durante la jornada?',accidentes_12m:'¿Hubo accidentes en los últimos 12 meses?',acceso_centro_salud:'¿Tiene acceso a centro de salud?',
 }
-export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,online=false,catalogReady=true,onRefreshTerritory,onOpenCatalogs,codeTaken,onSave,onClose}:{initial:Expediente;territorios:Territorio[];equivalencias:Equivalencia[];role?:Rol;initialIssue?:SurveyIssue|null;online?:boolean;catalogReady?:boolean;onRefreshTerritory?:()=>Promise<void>;onOpenCatalogs?:()=>void;codeTaken?:(scope:'productor'|'parcela',id:string,code:string)=>boolean;onSave:(x:Expediente,held?:SurveyIssue)=>Promise<void>;onClose:()=>void}){
+export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,online=false,codeTaken,onSave,onClose}:{initial:Expediente;territorios:Territorio[];equivalencias:Equivalencia[];role?:Rol;initialIssue?:SurveyIssue|null;online?:boolean;catalogReady?:boolean;onRefreshTerritory?:()=>Promise<void>;onOpenCatalogs?:()=>void;codeTaken?:(scope:'productor'|'parcela',id:string,code:string)=>boolean;onSave:(x:Expediente,held?:SurveyIssue)=>Promise<void>;onClose:()=>void}){
  const [x,set]=useState<Expediente>(structuredClone(initial)),[step,go]=useState(initialIssue?.paso??0),[error,setError]=useState(''),[issue,setIssue]=useState<SurveyIssue|null>(initialIssue??null),[gps,setGps]=useState(''),[saving,setSaving]=useState(false),[changed,setChanged]=useState(false),[refreshing,setRefreshing]=useState(false)
  const [stepsOpen,setStepsOpen]=useState(false)
  const title=useRef<HTMLHeadingElement>(null),shell=useRef<HTMLElement>(null)
@@ -38,20 +40,28 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
  const dismiss=(key:string)=>{if(issue?.field===key||(issue?.field?.startsWith('superficie_total_')&&key.startsWith('superficie_total_')))setIssue(null)}
  const {productor:p,parcela:h,evaluacion:e}=x
  const current=territorios.find(t=>t.id===p.territorio_id)
- const [district,districtSet]=useState(current?.distrito??''),[correg,corregSet]=useState(current?.corregimiento??''),[com,comSet]=useState(current?.comunidad??'')
- const districtOptions=u(territorios.map(t=>t.distrito))
- const corregOptions=u(territorios.filter(t=>t.distrito===district).map(t=>t.corregimiento))
- const communityOptions=u(territorios.filter(t=>t.distrito===district&&t.corregimiento===correg).map(t=>t.comunidad))
- const places=territorios.filter(t=>t.distrito===district&&t.corregimiento===correg&&t.comunidad===com).map(t=>[t.id,t.lugar_poblado] as const)
- const territoryField=!district||!districtOptions.includes(district)?'distrito':!correg||!corregOptions.includes(correg)?'corregimiento':!com||!communityOptions.includes(com)?'comunidad':'territorio_id'
- const territoryIssue:SurveyIssue={paso:0,field:districtOptions.length?territoryField:'territorio',error:districtOptions.length?'Completa la ubicación seleccionando '+({distrito:'el distrito',corregimiento:'el corregimiento',comunidad:'la comunidad',territorio_id:'el lugar poblado'}[territoryField])+'.':catalogReady?'No hay territorios disponibles en el catálogo. Guarda el borrador y pide a coordinación que cargue el territorio.':'El catálogo territorial aún no está disponible en este dispositivo. Puedes guardar un borrador.'}
+ const blankTerritory:TerritorioManual={distrito:'',corregimiento:'',comunidad:'',lugar_poblado:null}
+ const location=p.territorio_manual??(current?{distrito:current.distrito,corregimiento:current.corregimiento,comunidad:current.comunidad,lugar_poblado:current.lugar_poblado}:blankTerritory)
+ const fieldsOfTerritory=[
+  ['distrito','Distrito','distrito'],
+  ['corregimiento','Corregimiento','corregimiento'],
+  ['comunidad','Comunidad','comunidad_manual'],
+  ['lugar_poblado','Lugar poblado (opcional)','lugar_poblado_manual'],
+ ] as const
+ const territoryIssue:SurveyIssue={paso:0,field:'distrito',error:'Escribe el distrito.'}
+ const sameDistrict=territorios.filter(t=>claveTerritorio(t.distrito)===claveTerritorio(location.distrito))
+ const sameCorreg=sameDistrict.filter(t=>claveTerritorio(t.corregimiento)===claveTerritorio(location.corregimiento))
+ const suggestions=[territorios,sameDistrict,sameCorreg,sameCorreg.filter(t=>claveTerritorio(t.comunidad)===claveTerritorio(location.comunidad))]
  const areaIssue=validarSuperficies(h)
  const checks=(key:string)=>({field:key,error:(areaIssue?.field===key?areaIssue.error:issue?.field===key?issue.error:undefined)})
  const master=(scope:'productor'|'parcela',key:string,val:unknown)=>{dismiss(key);setChanged(true);set(old=>({...old,actualizarMaestro:true,[scope]:{...old[scope],[key]:val}}))}
  const evalPatch=(patch:Partial<Evaluacion>)=>{if(issue?.field&&(Object.prototype.hasOwnProperty.call(patch,issue.field)||issue.field==='destinos'))setIssue(null);setChanged(true);set(old=>({...old,evaluacion:{...old.evaluacion,...patch}}))}
  const ev=(key:keyof Evaluacion,label?:string,kind?:Parameters<typeof Field>[0]['kind'],opts?:Option[],disabled?:boolean)=><Field key={key} {...checks(key)} label={label??qs[key]??key} val={(e[key]??null) as Value} kind={kind} opts={opts} disabled={disabled} onChange={v=>evalPatch({[key]:v})}/>
  const m=(scope:'productor'|'parcela',key:string,label?:string,kind?:Parameters<typeof Field>[0]['kind'],int?:boolean)=><Field key={key} {...checks(key)} label={label??qs[key]??key} val={(x[scope] as unknown as Record<string,Value>)[key]??null} kind={kind} integer={int} min={key.startsWith('superficie_total_')?1:undefined} max={key==='superficie_total_cafe_ha'?(h.superficie_total_finca_ha!==null&&h.superficie_total_finca_ha>=1?Math.min(h.superficie_total_finca_ha,99999.999):99999.999):key==='superficie_total_finca_ha'?99999.999:undefined} step={key.startsWith('superficie_total_')?0.001:undefined} hint={key.startsWith('superficie_total_')?'En hectáreas. El mínimo del proyecto es 1 ha.':undefined} onChange={v=>master(scope,key,(['codigo_productor','nombre_completo','codigo_parcela','nombre_finca'].includes(key)&&v===null)?'':v)}/>
- const setTerr=(level:'district'|'correg'|'com',v:Value)=>{setIssue(null);const s=String(v??'');if(level==='district'){districtSet(s);corregSet('');comSet('')}else if(level==='correg'){corregSet(s);comSet('')}else comSet(s);master('productor','territorio_id',null)}
+ const setTerrManual=(field:keyof TerritorioManual,value:string)=>{
+  setIssue(null);setChanged(true)
+  set(old=>({...old,actualizarMaestro:true,productor:{...old.productor,territorio_id:null,territorio_manual:{...location,[field]:value}}}))
+ }
  const v=e.encuesta_v2??emptyV2(),technology=p.tecnologia_v2??{}
  const [preserveLegacyProcessing,setPreserveLegacyProcessing]=useState(true)
  const priorProcessing=preserveLegacyProcessing?e.destino_procesamiento_qq:null
@@ -108,7 +118,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
  </>
  function prepare(state:Estado){
   const prepared=saveFactors(v,equivalencias)
-  const candidate:Expediente={...x,productor:{...p,codigo_productor:p.codigo_productor.trim().toUpperCase()},parcela:{...h,codigo_parcela:h.codigo_parcela.trim().toUpperCase()},evaluacion:{...summarize({...e,destino_procesamiento_qq:priorProcessing},prepared,equivalencias,initial.evaluacion),estado_validacion:state}}
+  const candidate:Expediente={...x,productor:{...p,codigo_productor:p.codigo_productor.trim().toUpperCase(),...(p.territorio_manual?resolverTerritorio(limpiarTerritorioManual(p.territorio_manual),territorios):{})},parcela:{...h,codigo_parcela:h.codigo_parcela.trim().toUpperCase()},evaluacion:{...summarize({...e,destino_procesamiento_qq:priorProcessing},prepared,equivalencias,initial.evaluacion),estado_validacion:state}}
   return {prepared,candidate}
  }
  function firstIssue(state:Estado,onlyStep?:number):SurveyIssue|null{
@@ -128,13 +138,12 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
    const codeIssue=firstDuplicateLotCode(prepared.lots)
    if(codeIssue)return {paso:4,...codeIssue}
   }
-  if(main?.field==='territorio')return territoryIssue
-  if(state==='validado'&&(onlyStep===undefined||onlyStep===0)&&!current&&(!main||main.paso>0))return territoryIssue
+  if(main?.field==='territorio'&&!candidate.productor.territorio_id&&!candidate.productor.territorio_manual)return territoryIssue
   const lot=validateV2(prepared,state==='validado',candidate.evaluacion.destino_procesamiento_qq,candidate.evaluacion.destino_venta_cereza_qq,equivalencias)
   return lot&&(onlyStep===undefined||onlyStep===lot.step)&&(!main||lot.step<main.paso||(lot.step===4&&main.paso===4&&['destinos','destino_procesamiento_qq'].includes(main.field??'')))?{paso:lot.step,error:lot.error,field:{4:'lotes',5:'costos',6:'ventas'}[lot.step]}:main
  }
  function next(){
-  const relevant=firstIssue((step===0&&districtOptions.length>0)||step===4?'validado':'borrador',step)
+  const relevant=firstIssue(step===0||step===4?'validado':'borrador',step)
   if(relevant){show(relevant);return}
   move(step+1)
  }
@@ -142,7 +151,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   const {candidate}=prepare(state)
   const found=firstIssue(state)
   if(found&&state!=='borrador'){show(found);return}
-  const held=found??(!p.territorio_id?territoryIssue:undefined)
+  const held=found??(!p.territorio_id&&!p.territorio_manual?territoryIssue:undefined)
   setSaving(true);setError('')
   try{await onSave(candidate,state==='borrador'?held:undefined)}catch(err){setError(err instanceof Error?err.message:'No se pudo guardar en el dispositivo.')}
   finally{setSaving(false)}
@@ -151,20 +160,20 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   setChanged(true);set(old=>({...old,adjuntosAnalisis:{...old.adjuntosAnalisis,[slot]:file}}))
  }}/>
  const section=[
-  <><Section title="Identificación"><RecordCodeField prefix="PRO" label="Código del productor" value={p.codigo_productor} {...checks('codigo_productor')} onChange={q=>master('productor','codigo_productor',q)}/>{m('productor','nombre_completo','Nombre completo')}{m('productor','telefono','Teléfono')}{m('productor','correo','Correo electrónico')}{m('productor','edad',undefined,'number',true)}<Field {...checks('sexo')} label="Sexo (opcional)" kind="select" opts={Object.entries(SEXO_PRODUCTOR_LABEL)} val={p.sexo??null} hint="Registra solo lo que indique la persona. Puedes dejarlo en blanco." onChange={q=>master('productor','sexo',q)}/><Field label="Nivel más alto de estudios alcanzado" kind="select" opts={estudios} val={p.nivel_estudios??null} onChange={q=>master('productor','nivel_estudios',q)}/>{m('productor','anios_cultivando_robusta',undefined,'number',true)}{m('productor','pertenece_organizacion','¿Pertenece a una organización?','bool')}{p.pertenece_organizacion&&m('productor','organizacion_nombre','Nombre de la organización')}{m('productor','dependientes_economicos',undefined,'number',true)}{ev('fecha_levantamiento','Fecha de levantamiento','date')}</Section>
-   <Section title="Territorio"><div className="sm:col-span-2" data-survey-field="territorio" tabIndex={-1}>
-    {districtOptions.length===0?<div className="rounded-xl bg-amber-50 p-3 text-amber-950">
-      <strong>{catalogReady?'Catálogo territorial sin opciones':'Catálogo territorial aún no disponible'}</strong>
-      <p>{online?(catalogReady?'Coordinación debe agregar los territorios aprobados.':'Actualiza el catálogo para comprobar si hay territorios disponibles.'):'Conéctate a internet para actualizar el catálogo.'} Puedes seguir llenando la encuesta y guardar un borrador sin enviarlo.</p>
-      <div className="mt-2 flex flex-wrap gap-2">{online&&onRefreshTerritory&&<button className="secondary" disabled={refreshing} onClick={async()=>{setRefreshing(true);try{await onRefreshTerritory()}finally{setRefreshing(false)}}}>{refreshing?'Actualizando…':'Actualizar catálogo'}</button>}
-      {online&&onOpenCatalogs&&<button className="secondary" onClick={onOpenCatalogs}>Abrir catálogos</button>}</div>
-    </div>:<div className="grid min-w-0 gap-4 sm:grid-cols-2">
-     <Field {...checks('distrito')} label="Distrito" val={district||null} kind="select" opts={districtOptions} onChange={v=>setTerr('district',v)}/>
-     <Field {...checks('corregimiento')} label="Corregimiento" val={correg||null} kind="select" opts={corregOptions} disabled={!corregOptions.length} onChange={v=>setTerr('correg',v)}/>
-     <Field {...checks('comunidad')} label="Comunidad" val={com||null} kind="select" opts={communityOptions} disabled={!communityOptions.length} onChange={v=>setTerr('com',v)}/>
-     <Field {...checks('territorio_id')} label="Lugar poblado" val={p.territorio_id} kind="select" opts={places} disabled={!places.length} onChange={v=>master('productor','territorio_id',v)}/>
-    </div>}
-   </div></Section>
+  <><Section title="Identificación"><RecordCodeField prefix="PRO" label="Código del productor" value={p.codigo_productor} {...checks('codigo_productor')} onChange={q=>master('productor','codigo_productor',q)}/><Field {...checks('tipo_beneficiario')} label="Tipo de beneficiario" kind="select" opts={[['directo','Beneficiario directo'],['indirecto','Beneficiario indirecto']]} val={p.tipo_beneficiario??null} onChange={q=>master('productor','tipo_beneficiario',q)}/>{m('productor','nombre_completo','Nombre completo')}{m('productor','telefono','Teléfono')}{m('productor','correo','Correo electrónico')}{m('productor','edad',undefined,'number',true)}<Field {...checks('sexo')} label="Sexo (opcional)" kind="select" opts={Object.entries(SEXO_PRODUCTOR_LABEL)} val={p.sexo==='intersexual'?null:p.sexo??null} hint={p.sexo==='intersexual'?'Hay una respuesta anterior guardada. Se conserva si no seleccionas otra.':'Registra solo lo que indique la persona. Puedes dejarlo en blanco.'} onChange={q=>{dismiss('sexo');dismiss('sexo_otro');setChanged(true);set(old=>({...old,actualizarMaestro:true,productor:{...old.productor,sexo:q as typeof p.sexo,sexo_otro:q==='otra_respuesta'?old.productor.sexo_otro??null:null}}))}}/>{p.sexo==='otra_respuesta'&&<Field {...checks('sexo_otro')} label="Especifica otra respuesta (opcional)" val={p.sexo_otro??null} onChange={q=>master('productor','sexo_otro',q)}/>}<Field label="Nivel más alto de estudios alcanzado" kind="select" opts={estudios} val={p.nivel_estudios??null} onChange={q=>master('productor','nivel_estudios',q)}/>{m('productor','anios_cultivando_robusta',undefined,'number',true)}{m('productor','pertenece_organizacion','¿Pertenece a una organización?','bool')}{p.pertenece_organizacion&&m('productor','organizacion_nombre','Nombre de la organización')}{m('productor','dependientes_economicos',undefined,'number',true)}{ev('fecha_levantamiento','Fecha de levantamiento','date')}</Section>
+   <HealthSurvey evaluationId={initial.evaluacion.id} eligible={role==='coordinador'&&initial.evaluacion.revision>0}/>
+   <Section title="Territorio">
+    <p className="sm:col-span-2 text-sm text-slate-700">Escribe la ubicación directamente. Si aparece una sugerencia del catálogo, puedes usarla; no es obligatorio.</p>
+    {fieldsOfTerritory.map(([key,label,field],i)=>{
+     const {error}=checks(field),id='territorio-'+key
+     return <div key={key} className="min-w-0">
+      <label htmlFor={id} className="block"><span>{label}</span></label>
+      <input className="input" id={id} data-survey-field={field} list={id+'-sugerencias'} type="text" value={location[key]??''} maxLength={LONGITUD_TERRITORIO} aria-invalid={error?true:undefined} aria-describedby={error?id+'-error':undefined} onChange={event=>setTerrManual(key,event.target.value)} />
+      <datalist id={id+'-sugerencias'}>{u((suggestions[i]??[]).map(t=>t[key]).filter(v=>v&&claveTerritorio(v)!=='sin especificar')).map(v=><option key={v} value={v}/>)}</datalist>
+      {error&&<p id={id+'-error'} className="text-sm text-red-800">{error}</p>}
+     </div>
+    })}
+   </Section>
    <Section title="Acceso y uso de tecnología"><Choices label="Dispositivos disponibles" val={deviceList} options={['Celular inteligente','Tableta','Computadora','Ninguno']} onChange={q=>tech('dispositivos',q.at(-1)==='Ninguno'?['Ninguno']:q.filter(y=>y!=='Ninguno'))}/>
    <Field label="¿Tiene conexión a internet?" kind="select" opts={['Sí','No','Intermitente']} val={technology.conexion??null} onChange={q=>master('productor','tecnologia_v2',{...technology,conexion:q,...(q==='No'?{horario:null,horas:null,horario_tipo:null,horas_rango:null}:{})})}/>
    {(technology.conexion==='Sí'||technology.conexion==='Intermitente')&&<ConnectionChoices value={technology} error={checks('horas').error} scheduleError={checks('horario').error} onChange={q=>{dismiss('horario');dismiss('horas');master('productor','tecnologia_v2',q)}}/>}
@@ -191,11 +200,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
     <p className="rounded-xl bg-emerald-50 p-3 tabular-nums" aria-live="polite">Total declarado: <strong>{fmt(plants.declaradas)} plantas</strong> · R: <strong>{plants.renovadas===null?'sin dato':fmt(plants.renovadas)}</strong><br/>Densidad teórica: <strong>{density?fmt(density)+' plantas/ha':'sin distancias'}</strong>.</p>
    </div>{[['agua_potable','Agua potable'],['energia_electrica','Energía eléctrica'],['camino_transitable','Camino transitable']].map(([k,l])=>k&&l&&<Field key={k} label={l} val={h.servicios_basicos[k]??null} kind="bool" onChange={v=>master('parcela','servicios_basicos',{...h.servicios_basicos,[k]:v})}/>)}</Section></>,
   <Section title="Insumos y costos">
-   {ev('tipo_abono','Tipo de abono','select',[['ninguno','Ninguno'],['organico','Orgánico'],['quimico','Químico'],['ambos','Ambos']])}
-   {(e.tipo_abono==='organico'||e.tipo_abono==='ambos')&&<Field label="Abonos orgánicos usados" val={e.detalle_abonos?.organicos??null} onChange={q=>evalPatch({detalle_abonos:{...e.detalle_abonos,organicos:String(q??'')}})}/>}
-   {(e.tipo_abono==='quimico'||e.tipo_abono==='ambos')&&<Field label="Fórmulas químicas aplicadas" val={e.detalle_abonos?.quimicos??null} onChange={q=>evalPatch({detalle_abonos:{...e.detalle_abonos,quimicos:String(q??'')}})}/>}
-   {ev('productos_control','Productos usados para controlar plagas y enfermedades','list')}
-   {ev('frecuencia_aplicacion','Frecuencia de aplicación','select',['Según monitoreo','Semanal','Quincenal','Mensual','Otra','No aplica'])}
+   <InputApplication evaluation={e} onChange={evalPatch}/>
    <Choices label="¿Qué otros insumos usó en la finca?" val={farmInputs} options={['Semillas o plantones','Sustrato o bolsas de vivero','Materiales de siembra y mantenimiento','Otros','Ninguno']} onChange={q=>{const clean=q.at(-1)==='Ninguno'?['Ninguno']:q.filter(y=>y!=='Ninguno');vPatch({answers:{...v.answers,otros_insumos_finca:clean,...(clean.includes('Otros')?{}:{otros_insumos_detalle:null})}})}}/>
    {farmInputs.includes('Otros')&&extra('otros_insumos_detalle','Especifica qué otros insumos usó')}
    <p className="sm:col-span-2 text-sm text-slate-700">No vuelvas a poner abonos, fertilizantes ni productos de control de plagas en «Otros insumos».</p>
@@ -219,7 +224,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
    {Array.isArray(v.answers.fuentes_agua)&&v.answers.fuentes_agua.length>0&&extra('proteccion_agua','¿Cómo protege cada fuente de agua?','memo')}
   </Section>
   <Section title="Seguridad durante el trabajo">{ev('usa_epp','¿Usa equipos de protección personal?','bool')}{e.usa_epp&&ev('elementos_epp','Elementos de protección usados','list')}{ev('tiene_botiquin','¿Tiene un botiquín en la finca?','bool')}{ev('acceso_centro_salud','¿Tiene acceso a un centro de salud?','bool')}</Section>
-  <HealthSurvey evaluationId={initial.evaluacion.id} eligible={role==='coordinador'&&initial.evaluacion.revision>0}/></>,
+  </>,
   <><Section title="Total de cereza de la hectárea testigo">
    <Field {...checks('cosecha_cereza_qq')} label="Cantidad de cosecha propia en cereza (unidad original)" kind="number" val={wholeAmount??(!('cereza_cantidad' in v.answers)?(e.tipo_cafe_original==='cereza'?e.cantidad_original:e.cosecha_cereza_qq):null)} onChange={q=>captureWhole(q as number|null,wholeUnit)}/>
    <Field label="Unidad de la cereza" kind="select" val={wholeUnit} opts={u(['Quintal','Lata','Libra','Kilogramo','Saco','Balde',wholeUnit,...equivalencias.filter(x=>x.activo!==false&&x.tipo_cafe==='cereza').map(x=>x.unidad_nombre)])} onChange={q=>{if(q)captureWhole(wholeAmount??(!('cereza_cantidad' in v.answers)?e.cantidad_original??e.cosecha_cereza_qq:null),String(q))}}/>
@@ -227,7 +232,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   </Section>
   <div data-survey-field="destinos" tabIndex={-1}><Section title="1. Distribuye la cereza fresca">
    <p className="sm:col-span-2 text-sm text-slate-700">Anota únicamente lo que se vendió, se usó o se perdió mientras aún era cereza fresca. El café que consumiste o vendiste después de secar, pilar o tostar se registra como salida del lote, no aquí.</p>
-   {destinos.map((k,i)=>k==='destino_procesamiento_qq'?null:ev(k,lblDest[i]+' (qq)','number'))}
+   {destinos.map((k,i)=>k==='destino_procesamiento_qq'?null:k==='destino_consumo_hogar_qq'?<Field key={k} {...checks(k)} label="Consumo del hogar (libras)" kind="number" val={quintalesALibras(e[k])} hint="Solo cereza fresca. Registra el consumo posterior al procesamiento como salida del lote." onChange={q=>{dismiss(k);evalPatch({[k]:librasAQuintales(q as number|null)})}}/>:ev(k,lblDest[i]+' (qq)','number'))}
    <button type="button" className="secondary self-end" onClick={()=>evalPatch(Object.fromEntries(destinosSinProceso.filter(k=>e[k]===null).map(k=>[k,0])))}>Confirmar los destinos vacíos como cero</button>
    <div className="sm:col-span-2 rounded-xl bg-emerald-50 p-3">
     <span className="font-semibold">Cereza disponible para repartir en lotes</span>

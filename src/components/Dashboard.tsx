@@ -1,3 +1,4 @@
+import {ubicacionDeProductor} from '../territorioManual'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, ClipboardList, Coffee, Leaf, Plus, Search, ShieldCheck, SlidersHorizontal, Sprout, TrendingUp, Wallet, Wheat, X } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -58,7 +59,7 @@ function useRows(datos: DatosProyecto) {
     return datos.parcelas.flatMap(parcela => {
       const productor = productores.get(parcela.productor_id)
       if (!productor) return []
-      const territorio = productor.territorio_id ? territorios.get(productor.territorio_id) : undefined
+      const territorio = ubicacionDeProductor(productor,territorios)
       const inicial = evals.get(parcela.id + ':inicial')
       const final = evals.get(parcela.id + ':final')
       const history = bitacora.get(parcela.id) ?? []

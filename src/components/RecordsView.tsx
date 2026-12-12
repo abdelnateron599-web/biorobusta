@@ -1,12 +1,13 @@
+import {ubicacionDeProductor} from '../territorioManual'
 import {useId,useMemo,useState} from 'react'
 import {ArrowRight,ClipboardList,CloudOff,FileWarning,Plus,Search} from 'lucide-react'
 import type {Task} from '../syncService'
-import {ESLABONES,ESLABON_LABEL,type DatosProyecto,type Estado,type Evaluacion,type Parcela,type Productor,type Territorio,type TipoEvaluacion} from '../types'
+import {ESLABONES,ESLABON_LABEL,type DatosProyecto,type Estado,type Evaluacion,type Parcela,type Productor,type TipoEvaluacion} from '../types'
 
 type StageSort='avanzado'|'inicio'|'nombre'
 type RecordsFilter='todos'|'inicial'|'final'|'observados'|'borradores'|'completos'|'pendientes'
 type OfficialRecord={
- id:string;productor?:Productor;parcela?:Parcela;territorio?:Territorio
+ id:string;productor?:Productor;parcela?:Parcela;territorio?:ReturnType<typeof ubicacionDeProductor>
  inicial?:Evaluacion;final?:Evaluacion;eslabon:Parcela['eslabon_actual'];pendingCount:number;search:string
 }
 type PendingRecord={task:Task;name:string;code:string;title:string;search:string;isAlert:boolean}
@@ -56,14 +57,14 @@ export function buildRecordsView(data:DatosProyecto,pending:readonly Task[]):Rec
  const ownParcels=new Set(data.parcelas.map(p=>p.productor_id))
  const official:OfficialRecord[]=[]
  const add=(productor?:Productor,parcela?:Parcela)=>{
-  const territorio=productor?.territorio_id?territories.get(productor.territorio_id):undefined
+  const territorio=ubicacionDeProductor(productor,territories)
   const inicial=parcela?evaluations.get(parcela.id+':inicial'):undefined
   const final=parcela?evaluations.get(parcela.id+':final'):undefined
   const validated=[inicial,final].filter((r):r is Evaluacion=>valid(r)&&Boolean(r?.eslabon_actual))
    .sort((a,b)=>(b.fecha_levantamiento||'').localeCompare(a.fecha_levantamiento||''))
   const eslabon=(parcela?history.get(parcela.id)?.eslabon_nuevo??parcela.eslabon_actual:null)??validated[0]?.eslabon_actual??null
   official.push({id:parcela?'parcela:'+parcela.id:'productor:'+productor!.id,productor,parcela,territorio,inicial,final,eslabon,pendingCount:0,
-   search:terms([productor?.nombre_completo,productor?.codigo_productor,parcela?.nombre_finca,parcela?.codigo_parcela,territorio?.distrito,territorio?.comunidad,eslabon?ESLABON_LABEL[eslabon]:null])})
+   search:terms([productor?.nombre_completo,productor?.codigo_productor,parcela?.nombre_finca,parcela?.codigo_parcela,territorio?.distrito,territorio?.corregimiento,territorio?.comunidad,territorio?.lugar_poblado,eslabon?ESLABON_LABEL[eslabon]:null])})
  }
  for(const h of data.parcelas)add(producers.get(h.productor_id),h)
  for(const p of data.productores)if(!ownParcels.has(p.id))add(p)

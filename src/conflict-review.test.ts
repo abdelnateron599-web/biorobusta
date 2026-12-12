@@ -133,3 +133,13 @@ test('permite conservar los adjuntos de suelo y residuos por separado durante un
  expect(staged.adjuntosAnalisis?.adjunto_evaluacion_residuos).toBeNull()
  expect(staged.evaluacion.adjunto_evaluacion_residuos).toBe('anterior/residuos.pdf')
 })
+
+test('sexo y el detalle opcional se conservan como una sola respuesta al conciliar',()=>{
+ const x=sample()
+ Object.assign(x.productor,{sexo:'otra_respuesta',sexo_otro:'Respuesta ficticia',updated_at:'previo'})
+ const remote={productor:{...x.productor,sexo:'femenino' as const,sexo_otro:null,updated_at:'actual'},parcela:null,evaluacion:null}
+ const changes=getReviewFields(x,remote)
+ expect(changes.map(f=>f.id)).toEqual(['productor:sexo_declarado'])
+ expect(stageConflictReview(x,remote,{'productor:sexo_declarado':'actual'}).productor).toMatchObject({sexo:'femenino',sexo_otro:null})
+ expect(stageConflictReview(x,remote,{'productor:sexo_declarado':'local'}).productor).toMatchObject({sexo:'otra_respuesta',sexo_otro:'Respuesta ficticia'})
+})
