@@ -93,3 +93,13 @@ Aplica [analisis-suelo.sql](analisis-suelo.sql) después de `plantas-renovadas.s
 Aplica [evaluacion-residuos.sql](evaluacion-residuos.sql) después de `analisis-suelo.sql` y antes de publicar la pregunta de evaluación de residuos. El campo es opcional y no altera las respuestas anteriores.
 
 Aplica [adjuntos-brix.sql](adjuntos-brix.sql) después de `evaluacion-residuos.sql` y antes de publicar. Los dos adjuntos de análisis se guardan en un depósito privado separado; admiten JPG, PNG, WebP o PDF de hasta 5 MB y se sincronizan con el registro al volver la conexión. Grados Brix es opcional, por evaluación, y admite decimales de 0 a 100 °Bx.
+
+### Frecuencias separadas de insumos
+
+Aplica [insumos-aplicacion.sql](insumos-aplicacion.sql) después de `adjuntos-brix.sql` y antes de publicar. En **Insumos**, registra la frecuencia de abonos orgánicos, químicos y los tratamientos para plagas y enfermedades por separado. Los productos y la frecuencia general anteriores se conservan como datos sin clasificar; no se copian automáticamente. La migración no actualiza registros existentes ni añade estos datos al resumen público.
+
+### Territorio y datos del productor
+
+Aplica [territorio-manual.sql](territorio-manual.sql) después de `adjuntos-brix.sql` y antes de publicar. Distrito, corregimiento y comunidad se pueden escribir directamente; lugar poblado es opcional. El catálogo ofrece sugerencias y no se modifica al guardar la ficha. Se conserva la ubicación histórica y no se publican los textos ingresados.
+
+Aplica [registro-v3-perfil.sql](registro-v3-perfil.sql) antes del despliegue. Añade el detalle opcional de sexo y la categoría de beneficiario sin preclasificar registros. La migración no activa las preguntas de salud. El autoconsumo de cereza se ingresa en libras y el balance mantiene quintales.

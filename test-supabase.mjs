@@ -38,6 +38,9 @@ try {
   const sexMigration=await fs.readFile(new URL('./sexo-productor.sql',import.meta.url),'utf8');
   await pg.exec(sexMigration);
   await pg.exec(sexMigration);
+  const registrationProfileMigration=await fs.readFile(new URL('./registro-v3-perfil.sql',import.meta.url),'utf8');
+  await pg.exec(registrationProfileMigration);
+  await pg.exec(registrationProfileMigration);
   const fieldSurvey = {
     answers:{otros_insumos_finca:['Semillas o plantones'],otros_insumos_detalle:null,
       canales_venta:['directo','asociacion'],canal_venta_otro:null,mercados_venta:['local','nacional'],
@@ -82,8 +85,19 @@ try {
     assert.equal(await readSex(),sex);
   }
   await fail(()=>pg.query('update public.productores set sexo=$1 where id=$2',['texto libre',id(11)]),'23514');
+  await fail(()=>pg.query('update public.productores set sexo_otro=$1 where id=$2',['Detalle ficticio',id(11)]),'23514');
+  await pg.query('update public.productores set sexo=$1,sexo_otro=$2 where id=$3',['otra_respuesta','Detalle ficticio',id(11)]);
+  assert.equal((await one('select sexo_otro from public.productores where id=$1',[id(11)])).sexo_otro,'Detalle ficticio');
+  await fail(()=>pg.query('update public.productores set sexo_otro=$1 where id=$2',['x'.repeat(241),id(11)]),'23514');
+  await pg.query('update public.productores set sexo=$1,sexo_otro=null where id=$2',['prefiere_no_responder',id(11)]);
   await pg.query('update public.productores set nombre_completo=$1 where id=$2',['Dato ficticio 1',id(11)]);
   assert.equal(await readSex(),'prefiere_no_responder');
+  assert.equal((await one('select tipo_beneficiario from public.productores where id=$1',[id(11)])).tipo_beneficiario,null);
+  for (const tipo of ['directo','indirecto']){
+    await pg.query('update public.productores set tipo_beneficiario=$1 where id=$2',[tipo,id(11)]);
+    assert.equal((await one('select tipo_beneficiario from public.productores where id=$1',[id(11)])).tipo_beneficiario,tipo);
+  }
+  await fail(()=>pg.query('update public.productores set tipo_beneficiario=$1 where id=$2',['socio',id(11)]),'23514');
   await assume('anon');
   await fail(()=>one('select sexo from public.productores'),'42501');
   assert.doesNotMatch(JSON.stringify((await one('select public.resumen_publico() p')).p),/"sexo"|prefiere_no_responder/);
@@ -201,10 +215,11 @@ try {
   await one("select public.guardar_salud_encuesta($1,'Hace menos de un año',ARRAY['Diabetes','Hipertensión','Cáncer','Otros'],true)",[id(31)]);
   await fail(()=>one("select public.guardar_salud_encuesta($1,'Hace menos de un año',ARRAY['Otros','Ninguna'],true)",[id(31)]),'23514');
   await fail(()=>one("select public.guardar_salud_encuesta($1,'Hace más de un año',ARRAY['Otros','Otros'],true)",[id(31)]),'23514');
+  await one("select public.guardar_salud_encuesta($1,'no_12m',ARRAY['Diabetes','Hipertensión','Cáncer'],true)",[id(31)]);
   await pg.exec('reset role');
   const reserved=await one('select ultima_atencion,diagnosticos from biorural_privado.salud_v2 where evaluacion_id=$1',[id(31)]);
-  assert.equal(reserved.ultima_atencion,'Hace menos de un año');
-  assert.deepEqual(reserved.diagnosticos,['Diabetes','Hipertensión','Cáncer','Otros']);
+  assert.equal(reserved.ultima_atencion,'no_12m');
+  assert.deepEqual(reserved.diagnosticos,['Diabetes','Hipertensión','Cáncer']);
   await assume('authenticated',id(1));
   assert.equal(JSON.stringify(await one('select to_jsonb(e) as e from public.evaluaciones_parcela e where e.id=$1',[id(31)])).includes('Diabetes'),false);
   await one('select public.guardar_salud_encuesta($1,null,ARRAY[]::text[],false)',[id(31)]);
@@ -295,5 +310,60 @@ try {
   assert.equal(fin.costo_monetario_total,195);
   await assume('anon');
   await fail(()=>put(id(71),5,{encuesta_v2:enc()}),'42501');
+  await pg.exec('reset role');
+  const inputsMigration=await fs.readFile(new URL('./insumos-aplicacion.sql',import.meta.url),'utf8');
+  await pg.exec(inputsMigration); await pg.exec(inputsMigration);
+  const inputAnswers={insumos_frecuencia_organico:'Trimestral',insumos_frecuencia_quimico:'Mensual',
+    insumos_aplica_plagas:true,insumos_productos_plagas:['Producto P'],insumos_frecuencia_plagas:'Quincenal',
+    insumos_aplica_enfermedades:true,insumos_productos_enfermedades:['Producto E'],insumos_frecuencia_enfermedades:'Cuatrimestral'};
+  assert.equal(await validV2(enc(inputAnswers,[],[])),true);
+  assert.equal(await validV2(enc({insumos_frecuencia_organico:'Incorrecta'},[],[])),false);
+  assert.equal(await validV2(enc({insumos_aplica_plagas:true,insumos_productos_plagas:[87]},[],[])),false);
+  assert.equal(await validV2(enc({insumos_aplica_plagas:false,insumos_productos_plagas:['Incompatible']},[],[])),false);
+  assert.equal(await validV2(enc({salud_privada:'sigue restringido'},[],[])),false);
+  await assume('authenticated',id(2));
+  let inputs=await put(id(73),14,{tipo_abono:'ambos',productos_control:['Producto anterior'],
+    frecuencia_aplicacion:'Semanal',encuesta_v2:enc(inputAnswers,[],[])});
+  for(const [key,value] of Object.entries(inputAnswers))assert.deepEqual(inputs.encuesta_v2.answers[key],value);
+  inputs=await put(id(73),15,{nota_auditoria:'Cliente sin frecuencias separadas',encuesta_v2:enc({},[],[])});
+  assert.equal(inputs.encuesta_v2.answers.insumos_frecuencia_organico,'Trimestral');
+  assert.deepEqual(inputs.encuesta_v2.answers.insumos_productos_plagas,['Producto P']);
+  inputs=await put(id(73),16,{encuesta_v2:enc({...inputs.encuesta_v2.answers,
+    insumos_aplica_plagas:false,insumos_productos_plagas:null,insumos_frecuencia_plagas:null},[],[])});
+  assert.equal(inputs.encuesta_v2.answers.insumos_productos_plagas,null);
+  assert.deepEqual(inputs.encuesta_v2.answers.insumos_productos_enfermedades,['Producto E']);
+  assert.deepEqual(inputs.productos_control,['Producto anterior']);
+  assert.equal(inputs.frecuencia_aplicacion,'Semanal');
+  await assume('anon');
+  assert.doesNotMatch(JSON.stringify((await one('select public.resumen_publico() p')).p),/insumos_frecuencia_organico|Producto anterior|Producto E/);
+  // A field technician can write an uncatalogued community in the producer record,
+  // but cannot change the shared catalog or publish that text.
+  await pg.exec('reset role');
+  const territorioMigration=await fs.readFile(new URL('./territorio-manual.sql',import.meta.url),'utf8');
+  await pg.exec(territorioMigration);
+  await pg.exec(territorioMigration);
+  await assume('authenticated',id(2));
+  const manual={distrito:'Distrito prueba',corregimiento:'Corr. prueba',comunidad:'San Antonio número 2 (ensayo)',lugar_poblado:null};
+  const addManual=(x,territory=null)=>pg.query('insert into public.productores(id,codigo_productor,nombre_completo,territorio_manual,territorio_id) values ($1,$2,$3,$4,$5)',[id(931),'PRO-931','Productor ficticio',JSON.stringify(x),territory]);
+  await fail(()=>addManual({...manual,corregimiento:'   '}),'23514');
+  await fail(()=>addManual({...manual,comunidad:'  '}),'23514');
+  await fail(()=>addManual({...manual,lugar_poblado:'x'.repeat(121)}),'23514');
+  await fail(()=>addManual({...manual,lugar_poblado:55}),'23514');
+  await fail(()=>addManual({...manual,campo_inesperado:'x'}),'23514');
+  await fail(()=>addManual(manual,id(81)),'23514');
+  const catalogoPrevio=(await pg.query('select * from public.catalogos_territorio')).rows;
+  await addManual({...manual,distrito:'Distrito fuera de catálogo',corregimiento:'Corregimiento fuera de catálogo'});
+  await pg.query('update public.productores set territorio_manual=$1 where id=$2',[JSON.stringify(manual),id(931)]);
+  assert.deepEqual((await one('select territorio_id,territorio_manual from public.productores where id=$1',[id(931)])),{territorio_id:null,territorio_manual:manual});
+  await pg.query('insert into public.parcelas_biorural(id,productor_id,codigo_parcela) values ($1,$2,$3)',[id(932),id(931),'PAR-931']);
+  assert.equal((await put(id(933),0,{...start,parcela_id:id(932),unidad_original:'Quintal',cantidad_original:10})).estado_validacion,'validado');
+  assert.deepEqual((await pg.query('select * from public.catalogos_territorio')).rows,catalogoPrevio);
+  await assume('authenticated',id(3));
+  assert.equal(await one('select territorio_manual from public.productores where id=$1',[id(931)]),undefined);
+  await assume('anon');
+  await fail(()=>one('select territorio_manual from public.productores'),'42501');
+  const manualPublic=(await one('select public.resumen_publico() p')).p;
+  assert.doesNotMatch(JSON.stringify(manualPublic),/territorio_manual|San Antonio/);
+  assert.deepEqual(manualPublic.distritos,[{label:'Distrito prueba',total:6}]);
   console.log('SQL ejecutado: RLS, conversión, validación, edición con revisiones, auditoría, bitácora y supresión pública.');
 } finally {await pg.close()}
