@@ -1,7 +1,7 @@
 import {ANALYSIS_FILES} from '../analysisEvidence'
 import {RANGOS_SIEMBRA} from '../siembras'
 import {useEffect,useState} from 'react'
-import {ESLABON_LABEL,SEXO_PRODUCTOR_LABEL,type Expediente,type Territorio} from '../types'
+import {ESLABON_LABEL,SEXO_PRODUCTOR_LABEL,type Expediente,type Territorio,type TerritorioManual} from '../types'
 import {prepareReviewedSurvey,readConflictReview,type ConflictReview,type Task} from '../syncService'
 import type {ReviewChoice,ReviewField,ReviewScope} from '../conflictReview'
 import {Modal} from './ui'
@@ -10,8 +10,8 @@ const sectionNames:Record<ReviewScope,string>={productor:'Productor',parcela:'Fi
 const fields:Record<string,string>={
  ...Object.fromEntries(RANGOS_SIEMBRA.flatMap(([s,r,label])=>[[s,label+' · Sin renovar'],[r,label+' · Renovadas (R)']])),
  ...Object.fromEntries(Object.entries(ANALYSIS_FILES).map(([key,label])=>[key,'Adjunto: '+label])),grados_brix:'Grados Brix (°Bx)',
- analisis_suelo:'Análisis de suelo',tiene_evaluacion_residuos:'Evaluación de residuos',sexo:'Sexo',nivel_estudios:'Nivel de estudios',codigo_productor:'Código del productor',nombre_completo:'Nombre completo',telefono:'Teléfono',correo:'Correo',
- territorio_id:'Ubicación del territorio',tecnologia_v2:'Conectividad y tecnología',codigo_parcela:'Código de parcela',
+ analisis_suelo:'Análisis de suelo',tiene_evaluacion_residuos:'Evaluación de residuos',sexo_declarado:'Sexo y detalle opcional',tipo_beneficiario:'Tipo de beneficiario',nivel_estudios:'Nivel de estudios',codigo_productor:'Código del productor',nombre_completo:'Nombre completo',telefono:'Teléfono',correo:'Correo',
+ ubicacion_territorial:'Ubicación del territorio',tecnologia_v2:'Conectividad y tecnología',codigo_parcela:'Código de parcela',
  nombre_finca:'Nombre de finca',altitud_m:'Altitud',latitud:'Latitud',longitud:'Longitud',servicios_basicos:'Servicios básicos',
  encuesta_v2:'Respuestas detalladas: lotes, pesos, costos, ventas y otros datos',foto_registro:'Foto del expediente',
  fecha_levantamiento:'Fecha de levantamiento',nota_auditoria:'Nota de revisión',eslabon_actual:'Eslabón de la evaluación',
@@ -25,10 +25,16 @@ function show(f:ReviewField,value:unknown,territorios:Territorio[]){
  if(Object.hasOwn(ANALYSIS_FILES,f.key))return value==='Nuevo adjunto pendiente'?String(value):'Adjunto guardado'
  if(f.key==='foto_registro')return value==='Nueva foto pendiente'?String(value):'Foto registrada'
  if(f.key==='eslabon_actual'&&typeof value==='string'&&value in ESLABON_LABEL)return ESLABON_LABEL[value as keyof typeof ESLABON_LABEL]
- if(f.key==='sexo'&&typeof value==='string'&&Object.hasOwn(SEXO_PRODUCTOR_LABEL,value))return SEXO_PRODUCTOR_LABEL[value as keyof typeof SEXO_PRODUCTOR_LABEL]
- if(f.key==='territorio_id'){
-  const territory=territorios.find(t=>t.id===value)
-  return territory?[territory.distrito,territory.corregimiento,territory.comunidad,territory.lugar_poblado].join(' / '):'Ubicación registrada sin nombre disponible en el catálogo'
+ if(f.key==='tipo_beneficiario')return value==='directo'?'Beneficiario directo':value==='indirecto'?'Beneficiario indirecto':'Sin dato'
+ if(f.key==='sexo_declarado'&&value&&typeof value==='object'){
+  const {sexo,detalle}=value as {sexo?:string;detalle?:string}
+  const label=sexo==='intersexual'?'Respuesta anterior':sexo&&Object.hasOwn(SEXO_PRODUCTOR_LABEL,sexo)?SEXO_PRODUCTOR_LABEL[sexo as keyof typeof SEXO_PRODUCTOR_LABEL]:'Sin dato'
+  return detalle?label+': '+detalle:label
+ }
+ if(f.key==='ubicacion_territorial'){
+  const a=value as {territorio_id:string|null;territorio_manual:TerritorioManual|null}
+  const territory=a.territorio_manual??territorios.find(t=>t.id===a.territorio_id)
+  return territory?[territory.distrito,territory.corregimiento,territory.comunidad,territory.lugar_poblado].filter(Boolean).join(' / '):a.territorio_id?'Ubicación registrada sin nombre disponible en el catálogo':'Sin dato'
  }
  if(typeof value==='boolean')return value?'Sí':'No'
  if(typeof value!=='object')return String(value)
