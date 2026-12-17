@@ -25,11 +25,16 @@ function repairIssue(t:Pending[number]):SurveyIssue|null{
 }
 const publicRoute=location.pathname.replace(/\/+$/,'')==='/publico'
 function Shell({children,context}:{children:React.ReactNode;context?:string}){return <div className="brand-layout"><BrandHeader context={context}/><main className="shell py-5">{children}</main></div>}
-function OpenDashboard(){
- const [value,set]=useState<ResumenPublico|null>(null),[error,setError]=useState('')
+function OpenDashboard({onLogout}:{onLogout?:()=>Promise<void>}={}){
+ const [value,set]=useState<ResumenPublico|null>(null),[error,setError]=useState(''),[closing,setClosing]=useState(false),[logoutError,setLogoutError]=useState(false)
  const refresh=useCallback(()=>{void fetchPublic().then(v=>{set(v);setError('')}).catch(e=>setError(message(e)))},[])
  useEffect(()=>{refresh();const interval=window.setInterval(refresh,90000);return()=>clearInterval(interval)},[refresh])
- return <PublicDashboard resumen={value} error={error||undefined}/>
+ async function logout(){
+  if(!onLogout)return
+  setClosing(true);setLogoutError(false)
+  try{await onLogout()}catch{setLogoutError(true)}finally{setClosing(false)}
+ }
+ return <>{onLogout&&<div className="shell flex flex-wrap items-center justify-between gap-3 py-3" aria-label="Acceso de consultoría"><span className="tag">Consulta de indicadores · Solo lectura</span><button type="button" className="secondary" disabled={closing} onClick={()=>void logout()}><LogOut size={16} aria-hidden="true"/> Cerrar sesión</button>{logoutError&&<p role="alert" className="error">No se pudo cerrar sesión. Vuelve a intentarlo.</p>}</div>}<PublicDashboard resumen={value} error={error||undefined}/></>
 }
 function Login(){
  const [email,setEmail]=useState(''),[password,setPass]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false)
@@ -188,6 +193,7 @@ export function App(){
  useEffect(()=>{if(!supabase||publicRoute)return;void supabase.auth.getSession().then(x=>set(x.data.session));const r=supabase.auth.onAuthStateChange((_event,s)=>set(s));return()=>r.data.subscription.unsubscribe()},[])
  if(publicRoute)return <OpenDashboard/>
  if(!supabase)return <Shell><section className="panel"><h2 className="text-xl font-bold">Conecta el proyecto Supabase</h2><p className="mt-3">Configura la URL y la clave publicable en el archivo de entorno y aplica la migración del proyecto. No se necesita la clave privada en este sitio.</p></section></Shell>
+ if(session?.user.app_metadata?.biorural_acceso==='indicadores')return <OpenDashboard key={session.user.id} onLogout={async()=>{const {error}=await db().auth.signOut();if(error)throw error;rememberAccount(null);set(null);setOfflineUid(null)}}/>
  const uid=session?.user.id??(!navigator.onLine?offlineUid:null)
  if(uid)return <Team key={uid} uid={uid} onLocalLogout={()=>{set(null);setOfflineUid(null)}}/>
  if(session===undefined)return <Shell><p className="panel">Cargando sesión…</p></Shell>
