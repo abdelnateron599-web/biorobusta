@@ -98,9 +98,10 @@ describe('sexo del productor declarado voluntariamente',()=>{
   const field=html.match(/data-survey-field="sexo"[^>]*>(.*?)<\/select>/)?.[1]
   expect(field).toContain('<option value="" selected="">')
   expect(field).not.toContain('required')
+  expect(Object.values(SEXO_PRODUCTOR_LABEL)).toEqual(['Masculino','Femenino','Otros','Prefiero no contestar'])
   for(const [key,label] of Object.entries(SEXO_PRODUCTOR_LABEL))expect(field).toContain('<option value="'+key+'">'+label+'</option>')
  })
- it('retira Intersexual de la selección sin reclasificar registros anteriores y habilita detalle opcional solo con Otra respuesta',()=>{
+ it('retira Intersexual de la selección sin reclasificar registros anteriores y habilita detalle opcional solo con Otros',()=>{
   const record=nuevo()
   record.productor.sexo='intersexual'
   expect(form(record)).not.toContain('value="intersexual"')
@@ -119,7 +120,7 @@ describe('sexo del productor declarado voluntariamente',()=>{
  it('muestra la respuesta ya guardada, incluso cuando se declinó responder',()=>{
   const record=nuevo()
   record.productor.sexo='prefiere_no_responder'
-  expect(form(record)).toContain('<option value="prefiere_no_responder" selected="">Prefiero no responder</option>')
+  expect(form(record)).toContain('<option value="prefiere_no_responder" selected="">Prefiero no contestar</option>')
  })
 })
 
