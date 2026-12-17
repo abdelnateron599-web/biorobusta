@@ -14,7 +14,7 @@ export type TerritorioManual={distrito:string;corregimiento:string;comunidad:str
 export type Equivalencia={id:string;unidad_nombre:string;tipo_cafe:TipoCafe;factor_a_quintales:number;activo?:boolean;fuente?:string}
 export type NivelEstudios='sin_estudios'|'primaria'|'premedia'|'secundaria'|'universitario'|'maestria'|'doctorado'
 export const SEXO_PRODUCTOR_LABEL={
- femenino:'Femenino',masculino:'Masculino',otra_respuesta:'Otra respuesta',prefiere_no_responder:'Prefiero no responder',
+ masculino:'Masculino',femenino:'Femenino',otra_respuesta:'Otros',prefiere_no_responder:'Prefiero no contestar',
 } as const
 export type SexoProductor=keyof typeof SEXO_PRODUCTOR_LABEL|'intersexual' // Lectura de registros anteriores.
 export type TipoBeneficiario='directo'|'indirecto'
