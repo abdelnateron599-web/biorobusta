@@ -215,3 +215,25 @@ describe('consumo del hogar en libras',()=>{
   expect(markup).not.toContain('Consumo del hogar (qq)')
  })
 })
+
+describe('fuentes y disponibilidad de agua en Finca',()=>{
+ const view=(initial=nuevo(),paso=1)=>renderToStaticMarkup(<SurveyForm initial={initial} initialIssue={{paso,error:''}} territorios={[]} equivalencias={[]} onSave={async()=>{}} onClose={()=>{}}/>)
+ it('muestra las cinco fuentes y las dos opciones de disponibilidad sin preseleccionar una',()=>{
+  const html=view()
+  for(const value of ['Ríos','Quebradas','Ojos de agua','Pozos perforados','Acueductos','Tiene agua todo el año','Hace falta en algún momento'])expect(html).toContain(value)
+  expect(html).not.toContain('Nacientes')
+  expect(html).not.toContain('Agua potable')
+  expect(html).toMatch(/Disponibilidad de agua.*?<option value="" selected="">/)
+  expect(view(nuevo(),3)).not.toContain('Fuentes de agua')
+ })
+ it('conserva las fuentes, protección y disponibilidad de una evaluación anterior',()=>{
+  const x=nuevo()
+  x.parcela.servicios_basicos.agua_potable=true
+  x.evaluacion.encuesta_v2={answers:{fuentes_agua:['Nacientes'],proteccion_agua:'Cercado',disponibilidad_agua:'todo_el_anio'},lots:[],movements:[],costs:[]}
+  const html=view(x)
+  expect(html).toContain('Nacientes')
+  expect(html).toContain('Cercado')
+  expect(html).toContain('value="todo_el_anio" selected=""')
+  expect(x.parcela.servicios_basicos.agua_potable).toBe(true)
+ })
+})
