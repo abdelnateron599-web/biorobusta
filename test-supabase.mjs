@@ -365,5 +365,54 @@ try {
   const manualPublic=(await one('select public.resumen_publico() p')).p;
   assert.doesNotMatch(JSON.stringify(manualPublic),/territorio_manual|San Antonio/);
   assert.deepEqual(manualPublic.distritos,[{label:'Distrito prueba',total:6}]);
+  await pg.exec('reset role');
+  const healthIntegration=await fs.readFile(new URL('./salud-guardado-reservado.sql',import.meta.url),'utf8');
+  await pg.exec(healthIntegration);
+  await pg.exec(healthIntegration);
+  const saveReserved=(rev,conditions,notice='AVISO FICTICIO')=>one(
+    "select public.guardar_evaluacion_con_salud($1,$2,'{}'::jsonb,'si_12m',$3,$4) as e",
+    [id(933),rev,conditions,notice]);
+  await assume('authenticated',id(1));
+  assert.equal((await one('select public.aviso_salud_registro() as aviso')).aviso,null);
+  await fail(()=>saveReserved(1,['Cáncer']),'42501'); // Coordinación sin autorización específica.
+  await fail(()=>one("select public.guardar_salud_encuesta($1,'si_12m',ARRAY['Diabetes'],true)",[id(933)]),'42501');
+  await pg.exec('reset role');
+  await pg.query('insert into biorural_privado.operadores_salud(user_id) values ($1)',[id(1)]);
+  await assume('authenticated',id(1));
+  assert.equal((await one('select public.aviso_salud_registro() as aviso')).aviso,'AVISO FICTICIO');
+  await fail(()=>saveReserved(1,['Diabetes'],'AVISO ANTERIOR'),'42501');
+  await fail(()=>saveReserved(1,['Diabetes','Ninguna']),'23514');
+  assert.equal((await one('select revision from public.evaluaciones_parcela where id=$1',[id(933)])).revision,1);
+  const savedPrivate=(await saveReserved(1,['Diabetes'])).e;
+  assert.equal(savedPrivate.revision,2);
+  assert.doesNotMatch(JSON.stringify(savedPrivate),/Diabetes|diagnosticos|ultima_atencion/);
+  await fail(()=>one('select * from biorural_privado.salud_v2'),'42501');
+  await pg.exec('reset role');
+  assert.equal((await one('select ultima_atencion from biorural_privado.salud_v2 where evaluacion_id=$1',[id(933)])).ultima_atencion,'si_12m');
+  await assume('authenticated',id(2));
+  assert.equal((await one('select public.aviso_salud_registro() as aviso')).aviso,null);
+  await fail(()=>saveReserved(2,['Cáncer']),'42501');
+  await pg.exec('reset role');
+  await pg.query('insert into biorural_privado.operadores_salud(user_id) values ($1)',[id(2)]);
+  await assume('authenticated',id(2));
+  assert.equal((await one('select public.aviso_salud_registro() as aviso')).aviso,'AVISO FICTICIO');
+  await pg.exec('reset role');
+  await pg.query('update biorural_privado.config_salud_v2 set retencion_indefinida=true where id');
+  await assume('authenticated',id(2));
+  assert.equal((await saveReserved(2,['Diabetes'])).e.revision,3);
+  await fail(()=>one('select public.retirar_salud_registro($1)',[id(933)]),'42501');
+  await fail(()=>one('select * from biorural_privado.salud_v2'),'42501');
+  await pg.exec('reset role');
+  assert.equal((await one("select conservar_hasta = 'infinity'::timestamptz as sin_vencimiento from biorural_privado.salud_v2 where evaluacion_id=$1",[id(933)])).sin_vencimiento,true);
+  await pg.query('update public.proyecto_usuarios set activo=false where user_id=$1',[id(2)]);
+  await assume('authenticated',id(2));
+  assert.equal((await one('select public.aviso_salud_registro() as aviso')).aviso,null);
+  await fail(()=>saveReserved(3,['Cáncer']),'42501');
+  await assume('authenticated',id(1));
+  await one('select public.retirar_salud_registro($1)',[id(933)]);
+  await pg.exec('reset role');
+  assert.equal((await one('select count(*)::int as total from biorural_privado.salud_v2')).total,0);
+  await assume('anon');
+  await fail(()=>one('select public.aviso_salud_registro()'),'42501');
   console.log('SQL ejecutado: RLS, conversión, validación, edición con revisiones, auditoría, bitácora y supresión pública.');
 } finally {await pg.close()}

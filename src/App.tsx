@@ -12,7 +12,7 @@ import {OriginHero} from './components/OriginHero'
 import {ConflictDialog} from './components/ConflictDialog'
 import {ESLABONES,ESLABON_LABEL,TIPOS_CAFE,VACIO,type DatosProyecto,type Eslabon,type Expediente,type Parcela,type ResumenPublico,type Rol,type TipoEvaluacion} from './types'
 import {db,supabase} from './supabaseClient'
-import {canReviewConflict,fetchData,fetchPublic,getCached,getCachedRole,getQueue,getRole,mergePending,queueEvidence,queueSurvey,removePending,sync,type Task} from './syncService'
+import {canReviewConflict,fetchData,fetchPublic,getCached,getCachedRole,getQueue,getRole,mergePending,queueEvidence,queueSurvey,removePending,saveSurveyWithHealth,sync,type ReservedHealth,type Task} from './syncService'
 import {errorDeSuperficie,nuevo,type SurveyIssue} from './validation'
 const message=(e:unknown)=>typeof e==='object'&&e&&'message'in e?String(e.message):'No se pudo completar la operación.'
 type Pending=Awaited<ReturnType<typeof getQueue>>
@@ -116,7 +116,13 @@ function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
   return()=>{active=false;window.clearTimeout(timer);if(channel)void db().removeChannel(channel);window.removeEventListener('online',changed);window.removeEventListener('offline',changed);window.removeEventListener('biorural-sync',synced)}
  },[uid,load,refresh])
  const openForm=(x:Expediente|null,issue:SurveyIssue|null=null,expected?:Task)=>{setForm(x);setFormIssue(issue);setReviewedTask(expected)}
- const save=async(x:Expediente,held?:SurveyIssue)=>{await queueSurvey(uid,x,held,reviewedTask);openForm(null);setNotice(held?'Borrador guardado solo en este dispositivo. Corrige lo pendiente para enviarlo.':'Guardado en este dispositivo. La cola se enviará al recuperar conexión.');if(!held)void sync(uid).catch(e=>setError(message(e)))}
+ const save=async(x:Expediente,held?:SurveyIssue,health?:ReservedHealth)=>{
+  if(health){
+   if(held)throw Error('Corrige los datos pendientes antes de guardar las respuestas de salud.')
+   try{await saveSurveyWithHealth(uid,x,health)}catch(e){throw Error(message(e))}
+   openForm(null);setNotice('Registro guardado. Las respuestas de salud se conservaron por separado.');void refresh();return
+  }
+  await queueSurvey(uid,x,held,reviewedTask);openForm(null);setNotice(held?'Borrador guardado solo en este dispositivo. Corrige lo pendiente para enviarlo.':'Guardado en este dispositivo. La cola se enviará al recuperar conexión.');if(!held)void sync(uid).catch(e=>setError(message(e)))}
  const combined=mergePending(data,pending)
  const openPending=(task:Task)=>{
   if(task.data.kind==='survey'){

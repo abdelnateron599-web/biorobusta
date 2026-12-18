@@ -1,14 +1,14 @@
 import 'fake-indexeddb/auto'
 import {test,expect,vi} from 'vitest'
-const fixture=vi.hoisted(()=>({user:'owner',online:true,result:{error:null as null|{code:string;message:string}}, calls:[] as string[],uploads:[] as {bucket:string;path:string}[],payloads:[] as Record<string,unknown>[]}))
+const fixture=vi.hoisted(()=>({user:'owner',online:true,result:{error:null as null|{code:string;message:string}}, calls:[] as string[],uploads:[] as {bucket:string;path:string}[],payloads:[] as Record<string,unknown>[], healthArgs:[] as Record<string,unknown>[]}))
 vi.mock('./supabaseClient',()=>({db:()=>({
  auth:{getSession:async()=>({data:{session:{user:{id:fixture.user}}},error:null})},
  storage:{from:(bucket:string)=>({upload:async(path:string)=>{fixture.uploads.push({bucket,path});return {error:null}}})},
- rpc:async(_name:string,p:{p_id:string;p_evaluacion:Record<string,unknown>})=>{fixture.calls.push(p.p_id);fixture.payloads.push(p.p_evaluacion);return fixture.result}
+ rpc:async(name:string,p:{p_id:string;p_evaluacion:Record<string,unknown>})=>{if(name==='aviso_salud_registro')return {data:'Aviso ficticio',error:null};if(name==='guardar_evaluacion_con_salud')fixture.healthArgs.push(p);fixture.calls.push(p.p_id);fixture.payloads.push(p.p_evaluacion);return fixture.result}
 })}))
 vi.stubGlobal('window',new EventTarget())
 vi.stubGlobal('navigator',{get onLine(){return fixture.online}})
-import {getQueue,queueSurvey,sync,removePending} from './syncService'
+import {getQueue,queueSurvey,sync,removePending,saveSurveyWithHealth} from './syncService'
 import {nuevo} from './validation'
 test('desconectado conserva borrador, otro usuario no lo envía y la reconexión lo vacía una vez',async()=>{
  const record=nuevo();record.actualizarMaestro=false
@@ -63,4 +63,24 @@ test('sube ambos adjuntos privados al sincronizar y conserva los pendientes al g
  expect(fixture.uploads).toEqual([{bucket:'biorural-analisis',path:soilPath},{bucket:'biorural-analisis',path:resPath}])
  expect(fixture.payloads).toEqual([expect.objectContaining({adjunto_analisis_suelo:soilPath,adjunto_evaluacion_residuos:resPath,grados_brix:17.8})])
  expect(await getQueue('owner')).toHaveLength(0)
+})
+
+
+test('respuestas reservadas: exige conexión y no pasan por la cola ni la evaluación general',async()=>{
+ const x=nuevo();x.actualizarMaestro=false
+ fixture.user='owner';fixture.online=false;fixture.result={error:null};fixture.healthArgs.length=0
+ const health={last:'no_12m' as const,conditions:['Diabetes'],privacyNotice:'Aviso ficticio'}
+ await expect(saveSurveyWithHealth('owner',x,health)).rejects.toThrow(/Conéctate/)
+ expect(await getQueue('owner')).toEqual([])
+ fixture.online=true
+ await queueSurvey('owner',x)
+ await expect(saveSurveyWithHealth('owner',x,health)).rejects.toThrow(/copia pendiente/)
+ expect(JSON.stringify(await getQueue('owner'))).not.toMatch(/Diabetes|Aviso ficticio/)
+ await removePending('owner',(await getQueue('owner'))[0]!.id)
+ await expect(saveSurveyWithHealth('owner',x,{...health,privacyNotice:'Aviso anterior'})).rejects.toThrow(/cambió el aviso/)
+ expect(fixture.healthArgs).toHaveLength(0)
+ await saveSurveyWithHealth('owner',x,health)
+ expect(fixture.healthArgs).toEqual([expect.objectContaining({p_ultima_atencion:'no_12m',p_diagnosticos:['Diabetes'],p_referencia_aviso:'Aviso ficticio'})])
+ expect(JSON.stringify(fixture.healthArgs[0]!.p_evaluacion)).not.toMatch(/Diabetes|Aviso ficticio|no_12m/)
+ expect(await getQueue('owner')).toEqual([])
 })

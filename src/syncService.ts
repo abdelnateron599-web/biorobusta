@@ -7,6 +7,7 @@ import {type Bitacora,type DatosProyecto,type Equivalencia,type Eslabon,type Eva
 
 interface Evidence{parcelaId:string;eslabon:Eslabon;observacion:string;foto:Blob;extension:string}
 export type Task={id:string;uid:string;created:number;version?:string;error?:string;errorCode?:string;blocked?:boolean;issue?:SurveyIssue;data:({kind:'survey';value:Expediente}|{kind:'chain';value:Evidence})}
+export type ReservedHealth={last:'si_12m'|'no_12m'|null;conditions:string[];privacyNotice:string}
 export type ConflictReview={task:Task;remote:SurveyRemote;fields:ReviewField[]}
 interface FieldDB extends DBSchema{
  queue:{key:string;value:Task;indexes:{uid:string}}
@@ -135,7 +136,7 @@ async function prepareMaster(table:string,value:Productor|Parcela){
   if(!update.data.length)throw failure('Otro usuario actualizó el expediente mientras se guardaba.')
  }
 }
-async function pushTask(task:Task){
+async function pushTask(task:Task,health?:ReservedHealth){
  if(task.data.kind==='survey'){
   const {productor,parcela,evaluacion,actualizarMaestro,fotoRegistro,adjuntosAnalisis}=task.data.value
   if(actualizarMaestro){
@@ -163,7 +164,8 @@ async function pushTask(task:Task){
    if(upload.error&&String(upload.error.statusCode)!=='409'&&!/already exists|duplicate/i.test(upload.error.message))throw upload.error
    payload[slot]=path
   }
-  const r=await db().rpc('guardar_evaluacion',{p_id:evaluacion.id,p_revision:evaluacion.revision,p_evaluacion:payload})
+  const args={p_id:evaluacion.id,p_revision:evaluacion.revision,p_evaluacion:payload}
+  const r=health?await db().rpc('guardar_evaluacion_con_salud',{...args,p_ultima_atencion:health.last,p_diagnosticos:health.conditions,p_referencia_aviso:health.privacyNotice}):await db().rpc('guardar_evaluacion',args)
   if(r.error)throw r.error
  }else{
   const x=task.data.value,path=task.uid+'/'+task.id+'.'+x.extension
@@ -174,6 +176,21 @@ async function pushTask(task:Task){
   const r=await db().from('bitacora_cadena_valor').insert({id:task.id,parcela_id:x.parcelaId,eslabon_nuevo:x.eslabon,evidencia_url:path,observacion:x.observacion})
   if(r.error)throw r.error
  }
+}
+// These answers are passed straight to the private RPC, never to the offline queue.
+export async function saveSurveyWithHealth(uid:string,x:Expediente,health:ReservedHealth){
+ if(!navigator.onLine)throw Error('Conéctate para guardar las respuestas de salud. Si prefieres guardar sin conexión, quita las respuestas de salud primero.')
+ const id=uid+':survey:'+x.evaluacion.id
+ const send=async()=>{
+  const session=await db().auth.getSession()
+  if(session.error||session.data.session?.user.id!==uid)throw Error('Inicia sesión de nuevo antes de enviar respuestas de salud.')
+  if(await (await field()).get('queue',id))throw Error('Este registro ya tiene una copia pendiente. Sincronízala o revisa el conflicto antes de guardar las respuestas de salud.')
+  const access=await db().rpc('aviso_salud_registro')
+  if(access.error||access.data!==health.privacyNotice)throw Error('No se autorizó este registro de salud o cambió el aviso de privacidad.')
+  await pushTask({id,uid,created:Date.now(),data:{kind:'survey',value:x}},health)
+ }
+ if(navigator.locks)await navigator.locks.request('biorural-sync:'+uid,send);else await send()
+ report()
 }
 let running:Promise<void>|null=null,requested=false
 export async function sync(uid:string){

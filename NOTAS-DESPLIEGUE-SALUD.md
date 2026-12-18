@@ -1,0 +1,8 @@
+# Guardado de salud en el registro
+
+Preparación, no desplegada. No activar con datos reales hasta configurar el aviso aprobado y las cuentas nominales autorizadas. No incluir el usuario de prueba ni al consultor por el solo hecho de que tengan Coordinación.
+
+- Aplicar primero `salud-guardado-reservado.sql` en un entorno de prueba con los esquemas anteriores, después de verificar que la captura no se esté usando. La instalación no activa la captura ni agrega operadores, y reemplaza el acceso directo al RPC antiguo.
+- Configuración autorizada: «Acuerdo de Consentimiento Informado»; Técnicos y Coordinación por lista de cuentas activas, sin acceso de prueba ni del consultor. Sin vencimiento automático a partir de la activación (no modifica respuestas anteriores). El retiro requiere Coordinación autorizada.
+- Con la captura aún apagada, desplegar la interfaz y comprobar que los registros normales siguen funcionando en línea y sin conexión. Después de autorizar la configuración, verificar con una cuenta nominal y datos sintéticos: nuevo registro, registro existente, sin conexión, retirada, exclusión de usuarios de prueba y tablero público. Evitar probar con datos reales y no verificar mediante la cuenta de prueba de producción.
+- El mismo botón guarda evaluación y respuestas reservadas en una transacción del servidor. Los datos del productor/finca y los adjuntos se escriben antes, como en el flujo existente, y no integran esa transacción. Las respuestas de salud nunca van a la cola del teléfono. Si hay una copia anterior en la cola, resolverla primero. Un registro sin respuestas de salud conserva el comportamiento habitual.
