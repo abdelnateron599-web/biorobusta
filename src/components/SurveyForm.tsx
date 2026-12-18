@@ -205,7 +205,12 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
      </fieldset>)}
     </div>
     <p className="rounded-xl bg-emerald-50 p-3 tabular-nums" aria-live="polite">Total declarado: <strong>{fmt(plants.declaradas)} plantas</strong> · R: <strong>{plants.renovadas===null?'sin dato':fmt(plants.renovadas)}</strong><br/>Densidad teórica: <strong>{density?fmt(density)+' plantas/ha':'sin distancias'}</strong>.</p>
-   </div>{[['agua_potable','Agua potable'],['energia_electrica','Energía eléctrica'],['camino_transitable','Camino transitable']].map(([k,l])=>k&&l&&<Field key={k} label={l} val={h.servicios_basicos[k]??null} kind="bool" onChange={v=>master('parcela','servicios_basicos',{...h.servicios_basicos,[k]:v})}/>)}</Section></>,
+   </div>{[['energia_electrica','Energía eléctrica'],['camino_transitable','Camino transitable']].map(([k,l])=>k&&l&&<Field key={k} label={l} val={h.servicios_basicos[k]??null} kind="bool" onChange={v=>master('parcela','servicios_basicos',{...h.servicios_basicos,[k]:v})}/>)}</Section>
+   <Section title="Agua en la finca">
+    <Choices label="Fuentes de agua" val={Array.isArray(v.answers.fuentes_agua)?v.answers.fuentes_agua:[]} options={['Ríos','Quebradas','Ojos de agua','Pozos perforados','Acueductos']} onChange={q=>vPatch({answers:{...v.answers,fuentes_agua:q}})}/>
+    <Field label="Disponibilidad de agua" kind="select" opts={[[ 'todo_el_anio','Tiene agua todo el año'],['falta_en_algun_momento','Hace falta en algún momento']]} val={v.answers.disponibilidad_agua??null} onChange={q=>vPatch({answers:{...v.answers,disponibilidad_agua:q}})}/>
+    {((Array.isArray(v.answers.fuentes_agua)&&v.answers.fuentes_agua.length>0)||v.answers.proteccion_agua!=null)&&extra('proteccion_agua','¿Cómo protege cada fuente de agua?','memo')}
+   </Section></>,
   <Section title="Insumos y costos">
    <InputApplication evaluation={e} onChange={evalPatch}/>
    <Choices label="¿Qué otros insumos usó en la finca?" val={farmInputs} options={['Semillas o plantones','Sustrato o bolsas de vivero','Materiales de siembra y mantenimiento','Otros','Ninguno']} onChange={q=>{const clean=q.at(-1)==='Ninguno'?['Ninguno']:q.filter(y=>y!=='Ninguno');vPatch({answers:{...v.answers,otros_insumos_finca:clean,...(clean.includes('Otros')?{}:{otros_insumos_detalle:null})}})}}/>
@@ -227,8 +232,6 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
    {ev('especies_sombra','Especies de sombra','list')}{ev('plagas_principales','Principales plagas','list')}{ev('enfermedades_principales','Principales enfermedades','list')}
    <Choices label="Prácticas de conservación de la finca" val={e.conservacion_finca??[]} options={['Barreras vivas','Barreras muertas','Curvas de nivel','Coberturas','Terrazas']} onChange={q=>evalPatch({conservacion_finca:q})}/>
    {extra('clima_ultimo_anio','¿Qué cambios en el clima notó en el último año?','memo')}
-   <Choices label="Fuentes de agua en la finca" val={Array.isArray(v.answers.fuentes_agua)?v.answers.fuentes_agua:[]} options={['Quebradas','Nacientes','Ríos','Ojos de agua']} onChange={q=>vPatch({answers:{...v.answers,fuentes_agua:q,...(!q.length?{proteccion_agua:null}:{})}})}/>
-   {Array.isArray(v.answers.fuentes_agua)&&v.answers.fuentes_agua.length>0&&extra('proteccion_agua','¿Cómo protege cada fuente de agua?','memo')}
   </Section>
   <Section title="Seguridad durante el trabajo">{ev('usa_epp','¿Usa equipos de protección personal?','bool')}{e.usa_epp&&ev('elementos_epp','Elementos de protección usados','list')}{ev('tiene_botiquin','¿Tiene un botiquín en la finca?','bool')}{ev('acceso_centro_salud','¿Tiene acceso a un centro de salud?','bool')}</Section>
   </>,
