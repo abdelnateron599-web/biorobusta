@@ -414,5 +414,19 @@ try {
   assert.equal((await one('select count(*)::int as total from biorural_privado.salud_v2')).total,0);
   await assume('anon');
   await fail(()=>one('select public.aviso_salud_registro()'),'42501');
+  await pg.exec('reset role');
+  const aguaMigration=await fs.readFile(new URL('./agua-finca.sql',import.meta.url),'utf8');
+  await pg.exec(aguaMigration);
+  await pg.exec(aguaMigration);
+  for(const disponibilidad_agua of ['todo_el_anio','falta_en_algun_momento',null]){
+    assert.equal(await validV2({...fieldSurvey,answers:{...fieldSurvey.answers,fuentes_agua:['Nacientes','Pozos perforados'],proteccion_agua:'Cercado',disponibilidad_agua}}),true);
+  }
+  assert.equal(await validV2({...fieldSurvey,answers:{...fieldSurvey.answers,disponibilidad_agua:'desconocida'}}),false);
+  assert.equal(await validV2({...fieldSurvey,answers:{...fieldSurvey.answers,disponibilidad_agua:['todo_el_anio']}}),false);
+  await assume('authenticated',id(1));
+  const waterAnswers={fuentes_agua:['Ríos','Acueductos'],disponibilidad_agua:'falta_en_algun_momento'};
+  const savedWater=await put(id(933),3,{...start,parcela_id:id(932),unidad_original:'Quintal',cantidad_original:10,encuesta_v2:{...fieldSurvey,answers:waterAnswers}});
+  assert.deepEqual(savedWater.encuesta_v2.answers.fuentes_agua,waterAnswers.fuentes_agua);
+  assert.equal(savedWater.encuesta_v2.answers.disponibilidad_agua,waterAnswers.disponibilidad_agua);
   console.log('SQL ejecutado: RLS, conversión, validación, edición con revisiones, auditoría, bitácora y supresión pública.');
 } finally {await pg.close()}
