@@ -8,7 +8,7 @@ describe('formulario sin captura médica',()=>{
   initialIssue={{paso,error:'Prueba de render'}} onSave={async()=>{}} onClose={()=>{}}/>)}
  it('no reúne chequeo o diagnósticos y conserva identificación y territorio',()=>{
   const form=at(0)
-  expect(form).toContain('survey-flow__body')
+  expect(form).toContain('survey-step')
   expect(form).toContain('Código del productor')
   expect(form).toContain('Territorio')
   expect(form).not.toMatch(/chequeo médico|condiciones de salud|Hipertensión|Diabetes|Cáncer|Salud \(opcional\)/i)

@@ -64,9 +64,9 @@ export function RecordCodeField({prefix,label,value,field,error,onChange}:{prefi
 }
 export function Section({title,children}:{title:string;children:ReactNode}){return <fieldset className="glass-surface survey-step my-4 min-w-0 p-3 sm:p-4"><legend className="px-2 text-base font-bold">{title}</legend><div className="grid min-w-0 gap-4 sm:grid-cols-2">{children}</div></fieldset>}
 export function Choices({label,val,options,onChange}:{label:string;val:string[];options:string[];onChange:(v:string[])=>void}){
- const choices=[...new Set([...options,...val])];return <fieldset className="min-w-0 survey-options sm:col-span-2"><legend className="font-semibold">{label}</legend><div className="mt-1 grid gap-1 sm:grid-cols-2">{choices.map(o=><label key={o} className="flex min-h-11 items-center gap-2 rounded-lg border border-emerald-900/10 bg-white/70 px-3 py-2"><input className="size-4 shrink-0 accent-emerald-800" type="checkbox" checked={val.includes(o)} onChange={e=>onChange(e.target.checked?[...val,o]:val.filter(v=>v!==o))}/>{o}</label>)}</div></fieldset>
+ const choices=[...new Set([...options,...val])];return <fieldset className="min-w-0 sm:col-span-2"><legend className="font-semibold">{label}</legend><div className="mt-1 grid gap-1 sm:grid-cols-2">{choices.map(o=><label key={o} className="flex min-h-11 items-center gap-2 rounded-lg border border-emerald-900/10 bg-white/70 px-3 py-2"><input className="size-4 shrink-0 accent-emerald-800" type="checkbox" checked={val.includes(o)} onChange={e=>onChange(e.target.checked?[...val,o]:val.filter(v=>v!==o))}/>{o}</label>)}</div></fieldset>
 }
-export const boxes="survey-detail-row min-w-0 sm:col-span-2"
+export const boxes="min-w-0 rounded-xl border border-emerald-900/10 bg-white/75 p-3 sm:col-span-2"
 const fresh=()=>crypto.randomUUID()
 function Remove({label,onClick}:{label:string;onClick:()=>void}){return <button type="button" className="secondary min-h-11" onClick={()=>{if(window.confirm(label+'?'))onClick()}}>{label}</button>}
 export function WeightFields({value,state,eq,onChange,withStatus=true,amountLabel='Cantidad en la unidad original'}:{value:Weight;state:StageState;eq:Equivalencia[];onChange:(v:Weight)=>void;withStatus?:boolean;amountLabel?:string}){

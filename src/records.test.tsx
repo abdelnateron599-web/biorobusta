@@ -63,11 +63,9 @@ describe('registro privado y pendientes de campo',()=>{
   expect(html).toContain('Falta la ficha del productor')
   expect(html).not.toContain('Abrir ficha')
  })
- it('renderiza lista agrupada de cortes y anuncia el contexto sin conexión',()=>{
+ it('renderiza tabla de cortes y anuncia el contexto sin conexión',()=>{
   const {x,data}=fixtures(10)
   const html=renderToStaticMarkup(<RecordsView data={data} pending={[task(x[6]!,'p7')]} online={false} onOpenRecord={()=>{}} onOpenPending={()=>{}} onNew={()=>{}}/>)
-  expect(html).toContain('records-flow__list')
-  expect(html).not.toContain('<table')
   for(const text of ['Ambos cortes validados','5 con final validada','Solo en este dispositivo','Sin conexión','1 cambio local','Nuevo productor','Abrir ficha de Café ficticio 007','Sin levantar'])expect(html).toContain(text)
  })
 })

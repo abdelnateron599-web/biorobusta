@@ -1,9 +1,8 @@
 import {ubicacionDeProductor} from '../territorioManual'
 import {useEffect,useId,useMemo,useRef,useState} from 'react'
-import {ChevronDown,ChevronRight,ClipboardList,CloudOff,FileWarning,Plus,Search,SlidersHorizontal} from 'lucide-react'
+import {ArrowRight,ClipboardList,CloudOff,FileWarning,Plus,Search} from 'lucide-react'
 import type {Task} from '../syncService'
 import {ESLABONES,ESLABON_LABEL,type DatosProyecto,type Estado,type Evaluacion,type Parcela,type Productor,type TipoEvaluacion} from '../types'
-import './records-flow.css'
 
 type StageSort='avanzado'|'inicio'|'nombre'
 type RecordsFilter='todos'|'inicial'|'final'|'observados'|'borradores'|'completos'|'pendientes'
@@ -30,6 +29,7 @@ const terms=(parts:(string|undefined|null)[])=>clean(parts.filter(Boolean).join(
 const findText=(index:string,query:string)=>clean(query).split(/\s+/).every(token=>index.includes(token))
 const cutLabel:Record<TipoEvaluacion,string>={inicial:'Evaluación inicial',final:'Evaluación final'}
 const statusLabel:Record<Estado,string>={validado:'Validada',borrador:'Borrador',observado:'Observada'}
+const statuses:Record<Estado,string>={validado:'status-pill--valid',borrador:'status-pill--neutral',observado:'status-pill--observed'}
 const recordFilters:readonly {id:RecordsFilter;label:string}[]=[
  {id:'todos',label:'Todos'},
  {id:'inicial',label:'Sin inicial validada'},
@@ -108,7 +108,7 @@ export function orderByChain(rows:OfficialRecord[],order:StageSort){
 }
 export function ChainPosition({stage}:{stage:OfficialRecord['eslabon']}){
  const selected=position(stage),label=selected<0?'Sin eslabón registrado':ESLABON_LABEL[ESLABONES[selected]!]
- return <div className="record-chain" data-stage={selected+1} role="img" aria-label={'Eslabón actual: '+label}>
+ return <div className="record-chain" role="img" aria-label={'Eslabón actual: '+label}>
   <div className="record-chain__track" aria-hidden="true">
    {chainShort.map((name,index)=><span key={name} className="record-chain__segment" data-current={index===selected?'true':undefined} title={name} />)}
   </div>
@@ -116,44 +116,45 @@ export function ChainPosition({stage}:{stage:OfficialRecord['eslabon']}){
  </div>
 }
 
-function CutLine({cut,value}:{cut:TipoEvaluacion;value?:Evaluacion}){
+function CutBadge({cut,value}:{cut:TipoEvaluacion;value?:Evaluacion}){
  const state=value?.estado_validacion
- return <span className="records-flow__cut" data-status={state??'sin_dato'}>
-  <span>{cut==='inicial'?'Inicial':'Final'}</span><strong>{state?statusLabel[state]:'Sin levantar'}</strong>
- </span>
+ return <div className="min-w-0 text-sm">
+  <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{cut==='inicial'?'Inicial':'Final'}</p>
+  <span className={'status-pill mt-1 inline-flex rounded-full px-2.5 py-1 text-xs font-semibold '+(state?statuses[state]:'status-pill--neutral')}>{state?statusLabel[state]:'Sin levantar'}</span>
+ </div>
 }
 
-function OfficialRow({row,onOpen}:{row:OfficialRecord;onOpen:(id:string)=>void}){
+function OfficialCard({row,onOpen}:{row:OfficialRecord;onOpen:(id:string)=>void}){
  const {productor,parcela,territorio}=row
- return <li className="records-flow__row">
-  <div className="records-flow__identity">
-   <p className="records-flow__kicker">{[productor?.codigo_productor,parcela?.codigo_parcela].filter(Boolean).join(' · ')}</p>
-   <h3>{productor?.nombre_completo||parcela?.nombre_finca||'Expediente sin nombre'}</h3>
-   <p className="records-flow__caption">{[parcela?.nombre_finca,territorio?.comunidad||territorio?.distrito].filter(Boolean).join(' · ')||'Sin ubicación en la ficha'}</p>
+ return <li className="panel grid min-w-0 gap-3 !p-4 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] sm:items-center">
+  <div className="min-w-0">
+   <p className="mb-0.5 text-xs font-bold text-emerald-900 [overflow-wrap:anywhere]">{[productor?.codigo_productor,parcela?.codigo_parcela].filter(Boolean).join(' · ')}</p>
+   <h3 className="font-bold [overflow-wrap:anywhere]">{productor?.nombre_completo||parcela?.nombre_finca||'Expediente sin nombre'}</h3>
+   <p className="mt-1 text-sm text-slate-600 [overflow-wrap:anywhere]">{[parcela?.nombre_finca,territorio?.comunidad||territorio?.distrito].filter(Boolean).join(' · ')||'Sin ubicación en la ficha'}</p>
+   <ChainPosition stage={row.eslabon}/>
   </div>
-  <ChainPosition stage={row.eslabon}/>
-  <div className="records-flow__cuts">
-   <CutLine cut="inicial" value={row.inicial}/><CutLine cut="final" value={row.final}/>
-   {row.pendingCount>0&&<span className="records-flow__queue-note"><CloudOff size={14} aria-hidden="true"/>{row.pendingCount===1?'1 cambio local':row.pendingCount+' cambios locales'}</span>}
+  <div className="grid min-w-0 grid-cols-2 gap-2">
+   <CutBadge cut="inicial" value={row.inicial}/><CutBadge cut="final" value={row.final}/>
+   {row.pendingCount>0&&<span className="tag pending-count col-span-2 w-fit"><CloudOff size={14} aria-hidden="true"/>{row.pendingCount===1?'1 cambio local':row.pendingCount+' cambios locales'}</span>}
   </div>
-  {parcela&&productor?<button className="records-flow__action" type="button" onClick={()=>onOpen(parcela.id)} aria-label={'Abrir ficha de '+(productor.nombre_completo||parcela.nombre_finca||parcela.codigo_parcela)}>Abrir ficha <ChevronRight size={17} aria-hidden="true"/></button>:
-  <p className="records-flow__caption">{parcela?'Falta la ficha del productor':'Sin parcela registrada'}</p>}
+  {parcela&&productor?<button className="secondary justify-self-start sm:justify-self-end" type="button" onClick={()=>onOpen(parcela.id)} aria-label={'Abrir ficha de '+(productor?.nombre_completo||parcela.nombre_finca||parcela.codigo_parcela)}>Abrir ficha <ArrowRight size={16} aria-hidden="true"/></button>:
+  <p className="text-sm text-slate-600">{parcela?'Falta la ficha del productor':'Sin parcela registrada'}</p>}
  </li>
 }
 
-function LocalRow({row,onOpen,online}:{row:PendingRecord;onOpen:(t:Task)=>void;online:boolean}){
+function LocalCard({row,onOpen,online}:{row:PendingRecord;onOpen:(t:Task)=>void;online:boolean}){
  const survey=row.task.data.kind==='survey'
  const label=survey
   ? row.task.issue?'Ir a corregir':row.isAlert?(online?'Revisar envío':'Abrir copia local'):'Abrir borrador'
   : 'Ver envío pendiente'
- return <li className="records-flow__row records-flow__row--local">
-  <div className="records-flow__identity">
-   <p className="records-flow__kicker">{row.code||'Sin código'}</p>
-   <h3>{row.name}</h3>
-   <p className="records-flow__caption">{row.title} · <strong>{row.isAlert?'Requiere atención':'En espera de envío'}</strong></p>
-   {row.task.error&&<p className="records-flow__alert" role="note">{row.task.issue?.error??row.task.error}</p>}
+ return <li className={'panel grid min-w-0 gap-3 !p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center '+(row.isAlert?'queue-panel':'')}>
+  <div className="min-w-0">
+   <p className="text-xs font-bold text-emerald-900 [overflow-wrap:anywhere]">{row.code||'Sin código'}</p>
+   <h3 className="font-bold [overflow-wrap:anywhere]">{row.name}</h3>
+   <p className="mt-1 text-sm text-slate-600">{row.title} · {row.isAlert?'Requiere atención':'En espera de envío'}</p>
+   {row.task.error&&<p className="mt-1 text-sm text-amber-950 [overflow-wrap:anywhere]">{row.task.issue?.error??row.task.error}</p>}
   </div>
-  <button className="records-flow__action" type="button" onClick={()=>onOpen(row.task)} aria-label={label+': '+row.name}>{label}<ChevronRight size={17} aria-hidden="true"/></button>
+  <button className="secondary justify-self-start" type="button" onClick={()=>onOpen(row.task)} aria-label={label+': '+row.name}>{label}<ArrowRight size={16} aria-hidden="true"/></button>
  </li>
 }
 
@@ -170,45 +171,43 @@ export function RecordsView({data,pending,onOpenRecord,onOpenPending,onNew,onlin
  const total=localOnly?local.length:official.length
  const resultName=localOnly?(total===1?'cambio local':'cambios locales'):(total===1?'expediente':'expedientes')
  const select=(v:RecordsFilter)=>{setFilter(v);setLimit(pageSize)}
- return <section className="records-flow" aria-labelledby={filterId+'-title'}>
-  <header className="records-flow__header">
+ return <section className="dashboard-layout" aria-labelledby={filterId+'-title'}>
+  <header className="panel flex flex-wrap items-center justify-between gap-4">
    <div className="min-w-0">
-    <p className="eyebrow records-flow__eyebrow"><ClipboardList size={16} aria-hidden="true"/>Seguimiento de campo</p>
-    <h2 id={filterId+'-title'} tabIndex={-1} ref={startHeading} className="records-view__heading records-flow__title">{localOnly?'Registros sin enviar':'Registros'}</h2>
-    <p className="records-flow__caption">{localOnly?(online?'Los cambios están en este dispositivo. Usa «Sincronizar» para enviarlos; si un cambio requiere atención, ábrelo y corrige lo indicado.':'Los cambios están en este dispositivo. Cuando vuelva la conexión podrán enviarse; si un cambio requiere atención, ábrelo y corrige lo indicado.'):'Consulta los expedientes y lo que falta en cada finca.'}</p>
+    <div className="eyebrow flex items-center gap-2"><ClipboardList size={16} aria-hidden="true"/>Seguimiento de campo</div>
+    <div className="section-heading mt-2"><h2 id={filterId+'-title'} tabIndex={-1} ref={startHeading} className="records-view__heading">{localOnly?'Registros sin enviar':'Registros'}</h2></div>
+    <p className="text-sm text-slate-700">{localOnly?(online?'Los cambios están en este dispositivo. Usa «Sincronizar» para enviarlos; si un cambio requiere atención, ábrelo y corrige lo indicado.':'Los cambios están en este dispositivo. Cuando vuelva la conexión podrán enviarse; si un cambio requiere atención, ábrelo y corrige lo indicado.'):'Consulta los expedientes, revisa a quién le falta un corte y localiza los cambios que aún no se han enviado.'}</p>
    </div>
    {onNew&&<button className="button" type="button" onClick={onNew}><Plus size={17} aria-hidden="true"/>Nuevo productor</button>}
   </header>
-  <div className="records-flow__overview" role="group" aria-label="Resumen de registros">
-   <button type="button" onClick={()=>select('todos')}><strong>{model.official.length}</strong><span>Expedientes registrados<small>{model.initials} con inicial validada</small></span></button>
-   <button type="button" onClick={()=>select('completos')}><strong>{model.pairs}<small> de {model.official.length}</small></strong><span>Ambos cortes validados<small>{model.finals} con final validada</small></span></button>
-   <button type="button" onClick={()=>select('pendientes')}><strong>{model.local.length}</strong><span>Cambios sin enviar<small>Solo en este dispositivo</small></span></button>
+  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3" aria-label="Resumen de registros">
+   <button type="button" className="panel text-left !p-4 hover:border-emerald-700" onClick={()=>select('todos')}><span className="block text-sm font-semibold">Expedientes registrados</span><strong className="mt-2 block text-3xl tabular-nums">{model.official.length}</strong><span className="mt-1 block text-xs text-slate-600">{model.initials} con inicial validada</span></button>
+   <button type="button" className="panel text-left !p-4 hover:border-emerald-700" onClick={()=>select('completos')}><span className="block text-sm font-semibold">Ambos cortes validados</span><strong className="mt-2 block text-3xl tabular-nums">{model.pairs}<span className="text-lg font-semibold text-slate-600"> de {model.official.length}</span></strong><span className="mt-1 block text-xs text-slate-600">{model.finals} con final validada</span></button>
+   <button type="button" className="panel col-span-2 text-left !p-4 hover:border-emerald-700 sm:col-span-1" onClick={()=>select('pendientes')}><span className="block text-sm font-semibold">Cambios sin enviar</span><strong className="mt-2 block text-3xl tabular-nums">{model.local.length}</strong><span className="mt-1 block text-xs text-slate-600">Solo en este dispositivo</span></button>
   </div>
-  <div className="records-flow__toolbar">
+  <div className="panel">
    <label className="dashboard-search block" htmlFor={filterId+'-search'}><Search size={17} aria-hidden="true"/><span className="sr-only">Buscar expedientes</span><input id={filterId+'-search'} className="input" type="search" placeholder="Nombre, código, finca o comunidad" value={query} onChange={e=>{setQuery(e.target.value);setLimit(pageSize)}}/></label>
-   <details className="records-flow__disclosure records-flow__filterbox">
-    <summary><SlidersHorizontal size={17} aria-hidden="true"/>Filtros y orden <span className="records-flow__filter-label">{recordFilters.find(x=>x.id===filter)?.label}</span><ChevronDown size={16} aria-hidden="true"/></summary>
-    <div className="records-flow__filterbody">
-     <div role="group" aria-label="Filtrar registros" className="records-flow__options">
-      {recordFilters.map(({id,label})=><button key={id} className="records-flow__option" type="button" aria-pressed={id===filter} onClick={()=>select(id)}>{label} <span className="tabular-nums" aria-hidden="true">({counts[id]})</span></button>)}
-     </div>
-     {!localOnly&&<label className="records-flow__order"><span id={filterId+'-order'}>Ordenar por</span>
-      <select className="input" aria-labelledby={filterId+'-order'} value={sort} onChange={e=>{setSort(e.target.value as StageSort);setLimit(pageSize)}}>
-       <option value="avanzado">De comercialización a producción</option>
-       <option value="inicio">De producción a comercialización</option>
-       <option value="nombre">Nombre del productor</option>
-      </select>
-     </label>}
-    </div>
-   </details>
+   <div role="group" aria-label="Filtrar registros" className="mt-3 flex flex-wrap gap-2">
+    {recordFilters.map(({id,label})=><button key={id} className={id===filter?'button':'secondary'} type="button" aria-pressed={id===filter} onClick={()=>select(id)}>{label} <span className="tabular-nums" aria-hidden="true">({counts[id]})</span></button>)}
+   </div>
+   {!localOnly&&<div className="record-chain-controls">
+    <p className="text-sm text-slate-700"><strong className="block">Eslabón actual</strong> Producción → Postcosecha → Transformación → Comercialización</p>
+    <label className="text-sm font-semibold"><span id={filterId+'-order'}>Ordenar por</span>
+     <select className="input" aria-labelledby={filterId+'-order'} value={sort} onChange={e=>{setSort(e.target.value as StageSort);setLimit(pageSize)}}>
+      <option value="avanzado">De comercialización a producción</option>
+      <option value="inicio">De producción a comercialización</option>
+      <option value="nombre">Nombre del productor</option>
+     </select>
+    </label>
+   </div>}
+   <p className="mt-3 text-sm text-slate-600" role="status">{total} {resultName}{query.trim()?' para la búsqueda':''}{!online?' · Sin conexión: se muestran los datos guardados en este dispositivo.':''}</p>
   </div>
-  <p className="records-flow__results" role="status">{total} {resultName}{query.trim()?' para la búsqueda':''}{!online?' · Sin conexión: se muestran los datos guardados en este dispositivo.':''}</p>
   {total>0?<>
-   {localOnly&&<p className="records-flow__queue-note"><CloudOff size={18} aria-hidden="true"/>Los cambios locales no se cuentan como cortes validados. Los expedientes registrados se consultan en «Todos».</p>}
-   <ul aria-label={localOnly?'Cambios sin enviar':'Expedientes registrados'} className="records-flow__list">
-    {localOnly?local.slice(0,limit).map(r=><LocalRow key={r.task.id} row={r} onOpen={onOpenPending} online={online}/>):official.slice(0,limit).map(r=><OfficialRow key={r.id} row={r} onOpen={onOpenRecord}/>)}
+   {localOnly&&<p className="flex gap-2 text-sm text-slate-700"><CloudOff size={18} aria-hidden="true" className="shrink-0"/>Los cambios locales no se cuentan como cortes validados. Los expedientes registrados se consultan en «Todos».</p>}
+   <ul aria-label={localOnly?'Cambios sin enviar':'Expedientes registrados'} className="grid gap-3">
+    {localOnly?local.slice(0,limit).map(r=><LocalCard key={r.task.id} row={r} onOpen={onOpenPending} online={online}/>):official.slice(0,limit).map(r=><OfficialCard key={r.id} row={r} onOpen={onOpenRecord}/>)}
    </ul>
    {limit<total&&<button className="secondary justify-self-start" type="button" onClick={()=>setLimit(n=>n+pageSize)}>Mostrar más <span className="tabular-nums">({Math.min(limit,total)} de {total})</span></button>}
-  </>:<div className="records-flow__empty"><FileWarning size={20} aria-hidden="true"/><p>{localOnly&&!query?'No hay cambios sin enviar en este dispositivo.':filter==='todos'&&!query?'Todavía no hay expedientes registrados.':'No hay coincidencias para este filtro.'}</p>{query&&<button type="button" className="records-flow__action" onClick={()=>{setQuery('');setLimit(pageSize)}}>Limpiar búsqueda</button>}</div>}
+  </>:<div className="panel flex items-start gap-3"><FileWarning size={20} aria-hidden="true" className="shrink-0"/><p>{localOnly&&!query?'No hay cambios sin enviar en este dispositivo.':filter==='todos'&&!query?'Todavía no hay expedientes registrados.':'No hay coincidencias para este filtro.'}</p>{query&&<button type="button" className="text-action" onClick={()=>{setQuery('');setLimit(pageSize)}}>Limpiar búsqueda</button>}</div>}
  </section>
 }
