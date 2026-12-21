@@ -13,7 +13,6 @@ import {FieldCostCapture} from './FieldCostCapture'
 import {reusesHoneyWater,validateFieldCosts} from '../fieldCosts'
 import {cherryForProcessing,displayNumber,emptyV2,factorFor,FINANCIAL_FIELDS,normalizedQQ,reconcileFinancial,saveFactors,summarize,TOTAL_COST_CHOICE,validateV2,type Answer,type FinancialItem,type SurveyV2,type Technology} from '../surveyV2'
 import {db} from '../supabaseClient'
-import './survey-flow.css'
 const pasoNames=['Productor','Finca','Insumos','Manejo agronómico','Cosecha','Postcosecha y beneficio','Comercialización','Cierre']
 const fmt=(x:number)=>displayNumber(x)
 const u=(xs:string[])=>[...new Set(xs)].sort((a,b)=>a.localeCompare(b,'es'))
@@ -323,7 +322,7 @@ export function SurveyForm({initial,territorios,equivalencias,initialIssue,onlin
   </Section></>
 
  ]
- return <section className="survey-shell survey-flow" ref={shell} data-form-stage={step}>
+ return <section className="survey-shell" ref={shell}>
   <div className="survey-masthead">
    <div><p className="eyebrow">Captura de campo · {e.tipo_evaluacion==='inicial'?'Evaluación inicial (línea base)':'Evaluación final'}</p><h1 tabIndex={-1} ref={title}>{pasoNames[step]}</h1></div>
    <button type="button" className="secondary survey-exit" onClick={()=>{if(!changed||window.confirm('¿Cerrar sin guardar estos cambios?'))onClose()}}><ArrowLeft size={16} aria-hidden="true"/> Volver al tablero</button>
@@ -336,7 +335,7 @@ export function SurveyForm({initial,territorios,equivalencias,initialIssue,onlin
    <nav id="survey-navigation" aria-label="Pasos de evaluación" className={'survey-navigation'+(stepsOpen?' survey-navigation--open':'')}>{pasoNames.map((s,i)=><button type="button" className="survey-nav-item" key={s} aria-current={step===i?'step':undefined} onClick={()=>move(i)}><span aria-hidden="true">{String(i+1).padStart(2,'0')}</span>{s}</button>)}</nav>
   </div>
   {issue&&<p role="alert" tabIndex={-1} data-survey-message className="rounded-lg bg-red-50 p-3 font-semibold text-red-900">{issue.error}</p>}
-  <div className="survey-flow__body">{section[step]}</div>{error&&<p role="alert" className="rounded-lg bg-red-50 p-3 font-semibold text-red-900">{error}</p>}
+  {section[step]}{error&&<p role="alert" className="rounded-lg bg-red-50 p-3 font-semibold text-red-900">{error}</p>}
   {step===4&&<div aria-live="polite" className={'dark-glass harvest-validation sticky z-10 my-3 rounded-2xl p-3 '+(balance.balance&&balance.completo?'harvest-valid':'harvest-observed')}><strong>{balance.balance&&balance.completo?'Cereza cuadrada':'Cuadre de cereza pendiente'}</strong> · Distribuida {fmt(balance.n)} / {balance.total===null?'sin total':fmt(balance.total)} qq {balance.completo&&balance.diferencia!==null&&!balance.balance&&' · '+(balance.diferencia>0?'Sobran ':'Faltan ')+fmt(Math.abs(balance.diferencia))+' qq'}<progress aria-label="Porcentaje distribuido" className="block w-full" max={100} value={balance.total&&balance.total>0?Math.max(0,Math.min(100,100*balance.n/balance.total)):balance.balance?100:0}/></div>}
   <div className="survey-actions">
    <div className="survey-actions__navigation">
