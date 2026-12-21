@@ -1,11 +1,12 @@
 import {ubicacionDeProductor} from '../territorioManual'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, ClipboardList, Coffee, Leaf, Plus, Search, ShieldCheck, SlidersHorizontal, Sprout, TrendingUp, Wallet, Wheat, X } from 'lucide-react'
+import { ArrowRight, ClipboardList, Coffee, Leaf, Plus, Search, ShieldCheck, SlidersHorizontal, Sprout, TrendingUp, Truck, Wallet, Wheat, X } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { db } from '../supabaseClient'
 import {OriginHero} from './OriginHero'
 import {FarmReportButton} from './FarmReport'
 import { routes,routeLabel,stageTotal } from '../surveyV2'
+import {quintalesALibras} from '../validation'
 import type { DatosProyecto, Equivalencia, Eslabon, Evaluacion, Parcela, TipoEvaluacion } from '../types'
 
 type Vista = TipoEvaluacion | 'comparativo'
@@ -31,6 +32,25 @@ const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFi
 const avg = (values: (number | null | undefined)[]) => {
   const list = values.filter(finite)
   return list.length ? list.reduce((a, b) => a + b, 0) / list.length : null
+}
+const knownSum = (values: (number | null | undefined)[]) => {
+  const list = values.filter(finite)
+  return list.length ? list.reduce((a, b) => a + b, 0) : null
+}
+type TransportInput = Pick<Evaluacion, 'encuesta_v2'>
+function transportEntry(e?: TransportInput) {
+  const answers = e?.encuesta_v2?.answers
+  const km = answers?.transporte_cosecha_km
+  const cost = answers?.transporte_cosecha_costo
+  return finite(km) && km > 0 && finite(cost) && cost >= 0 ? { km, cost } : null
+}
+export function harvestTransportMetric(records: TransportInput[]) {
+  const { km, cost, eligible } = records.reduce((acc, record) => {
+    const entry = transportEntry(record)
+    return entry ? { km: acc.km + entry.km, cost: acc.cost + entry.cost, eligible: acc.eligible + 1 } : acc
+  }, { km: 0, cost: 0, eligible: 0 })
+  const rate = km > 0 ? cost / km : null
+  return { rate: finite(rate) ? rate : null, eligible, total: records.length }
 }
 const ratio = (values: (boolean | null | undefined)[]) => {
   const known = values.filter((value): value is boolean => typeof value === 'boolean')
@@ -99,7 +119,7 @@ function stats(rows: Row[], mode: Vista) {
     productivity: mode === 'comparativo' ? finalAverage : avg(selected.map(r => units(r.e.cosecha_cereza_qq, r.area))),
     initialAverage, delta, pairedCount: pairYields.length,
     margin: avg(selected.map(r => units(margin(r.e), r.area))),
-    self: avg(selected.map(r => units(r.e.valor_autoconsumo_calculado, r.area))),
+    transport: harvestTransportMetric(selected.map(r => r.e)),
     epp: ratio(selected.map(r => r.e.usa_epp)), formal: ratio(selected.map(r => initialFormal(r.e))),
     paired: pairs.length, selected: selected.length, records: selected.map(row => row.e),
   }
@@ -126,14 +146,15 @@ const rank = (values: (string | null | undefined)[]) => {
 
 function ChartPanel({ rows, mode }: { rows: Row[]; mode: Vista }) {
   const metrics = stats(rows, mode)
-  const sets = (mode === 'comparativo'
+  const sets: Array<{ name: string } & Partial<Record<(typeof DESTINOS)[number]['key'], number | null>>> = (mode === 'comparativo'
     ? [{ name: 'Inicial', data: rows.filter(r => r.final?.estado_validacion === 'validado' && r.inicial?.estado_validacion === 'validado').map(r => r.inicial!).filter(Boolean) },
       { name: 'Final', data: metrics.records }]
     : [{ name: mode === 'inicial' ? 'Inicial' : 'Final', data: metrics.records }])
-    .map(s => Object.fromEntries([['name', s.name], ...DESTINOS.map(item => [
-      item.key, s.data.reduce((total, e) => total + (e[item.field] ?? 0), 0),
-    ])]))
-  const distribution = sets.some(row => DESTINOS.some(item => Number(row[item.key]) > 0))
+    .map(s => ({
+      name: s.name,
+      ...Object.fromEntries(DESTINOS.map(item => [item.key, knownSum(s.data.map(e => e[item.field]))])),
+    }))
+  const distribution = sets.some(row => DESTINOS.some(item => finite(row[item.key])))
   const needs = rank(metrics.records.flatMap(r => {
     const list = r.capacitaciones_requeridas ?? []
     return [...new Map(list.map(label => [normalize(label), label])).values()]
@@ -154,7 +175,7 @@ function ChartPanel({ rows, mode }: { rows: Row[]; mode: Vista }) {
             </BarChart>
           </ResponsiveContainer></div>
           <details className="mt-2 text-xs text-slate-700"><summary>Ver valores exactos</summary>
-            {sets.map(row => <p className="mt-2" key={String(row.name)}>{String(row.name)}: {DESTINOS.map(item => item.name + ' ' + show(Number(row[item.key]), ' qq')).join(' · ')}</p>)}
+            {sets.map(row => <p className="mt-2" key={String(row.name)}>{String(row.name)}: {DESTINOS.map(item => item.name + ' ' + show(row[item.key], ' qq')).join(' · ')}</p>)}
           </details>
         </>}
     </section>
@@ -223,11 +244,13 @@ function Detail({ row, equivalencias, onClose, onEdit, onPromote }: { row: Row; 
       ['Ingreso', finite(e?.ingresos_ventas_total) ? 'B/. ' + show(e.ingresos_ventas_total) : '—'],
       ['Costos', finite(e?.costo_monetario_total) ? 'B/. ' + show(e.costo_monetario_total) : '—'],
       ['Margen', margin(e) !== null ? 'B/. ' + show(margin(e)) : '—'],
-      ['Autoconsumo', finite(e?.valor_autoconsumo_calculado) ? 'B/. ' + show(e.valor_autoconsumo_calculado) : '—'],
+      ['Consumo del hogar (cereza)', show(quintalesALibras(e?.destino_consumo_hogar_qq ?? null), ' lb')],
       ['Uso de EPP', e?.usa_epp === true ? 'Sí' : e?.usa_epp === false ? 'No' : '—'],
       ['SIGAP / MIDA', e?.registro_mida === 'si' ? 'Sí' : e?.registro_mida === 'no' ? 'No' : e?.registro_mida === 'en_tramite' ? 'En trámite' : '—'],
       ['Eslabón en la visita', nameOf(e?.eslabon_actual)],
     ]
+    const transport = transportEntry(e)
+    if (transport) rows.splice(6, 0, ['Transporte de cosecha', show(transport.km, ' km') + ' · B/. ' + show(transport.cost)])
     const label = tipo === 'inicial' ? 'Evaluación inicial' : 'Evaluación final'
     return <article className="drawer-surface rounded-xl p-4">
       <h4 className="mb-2 font-semibold">{label}</h4><Status estado={e?.estado_validacion} />
@@ -341,7 +364,8 @@ export function Dashboard({ datos, onEdit, onPromote, onNew }: Props) {
     </div>
     <section aria-labelledby="overview-heading">
       <div className="section-heading"><p className="eyebrow">RESUMEN DEL CORTE</p><h2 id="overview-heading">Indicadores del proyecto</h2></div>
-      <p className="mb-2 text-xs text-slate-600">{mode === 'comparativo' ? 'Comparación sobre parcelas con ambos cortes validados. Margen, EPP y registro corresponden al corte final de ese mismo grupo.' : 'Indicadores calculados únicamente con evaluaciones validadas del corte seleccionado.'}</p>
+      <p className="mb-1 text-xs font-semibold text-slate-700">Ejecución: 18 meses · Horizonte de seguimiento: 24 meses</p>
+      <p className="mb-2 text-xs text-slate-600">{mode === 'comparativo' ? 'Comparación sobre parcelas con ambos cortes validados. Margen, transporte, EPP y registro corresponden al corte final de ese mismo grupo.' : 'Indicadores calculados únicamente con evaluaciones validadas del corte seleccionado.'}</p>
       <div className="overview-grid grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="panel kpi-panel p-4"><p className="flex gap-2 text-sm font-semibold"><Leaf size={17} /> Cobertura evaluada</p><p className="kpi-value">{show(metrics.area)} / {show(goal, ' ha')}</p>
           <progress className="block h-2 w-full accent-emerald-800" aria-label="Cobertura de hectáreas" value={Math.min(metrics.area, goal)} max={goal || 1} />
@@ -349,9 +373,16 @@ export function Dashboard({ datos, onEdit, onPromote, onNew }: Props) {
         <div className="panel kpi-panel p-4"><p className="flex gap-2 text-sm font-semibold"><TrendingUp size={17} /> Productividad promedio</p><p className="kpi-value">{show(metrics.productivity, ' qq/ha')}</p>
           <p className="text-xs text-slate-600">{mode === 'comparativo' ? `Inicial: ${show(metrics.initialAverage, ' qq/ha')} · Δ ${show(metrics.delta, ' %')} · ${metrics.pairedCount} pares con datos` : 'Café cereza propio; excluye compras a terceros'}</p></div>
         <div className="panel kpi-panel kpi-panel--finance p-4"><p className="flex gap-2 text-sm font-semibold"><Wallet size={17} /> Margen operativo promedio</p><p className="kpi-value">{finite(metrics.margin) ? 'B/. ' + show(metrics.margin, '/ha') : '—'}</p>
-          <p className="text-xs text-slate-600">Autoconsumo aparte: {finite(metrics.self) ? 'B/. ' + show(metrics.self, '/ha') : 'sin datos'}</p></div>
+          <p className="text-xs text-slate-600">Ventas registradas menos costos registrados</p></div>
         <div className="panel kpi-panel p-4"><p className="flex gap-2 text-sm font-semibold"><ShieldCheck size={17} /> EPP y formalización</p><p className="kpi-value">{show(metrics.epp, ' %')} <span className="text-base text-slate-500">/</span> {show(metrics.formal, ' %')}</p>
           <p className="text-xs text-slate-600">Usa EPP / SIGAP, Agroindustrias o marca</p></div>
+      </div>
+      <div className="panel mt-3 flex flex-wrap items-center justify-between gap-x-5 gap-y-1 p-4">
+        <div>
+          <p className="flex items-center gap-2 text-sm font-semibold"><Truck size={17} aria-hidden="true"/> Costo de transporte de cosecha por km</p>
+          <p className="mt-1 text-xs text-slate-600">Costo total ÷ kilómetros totales · {metrics.transport.eligible} de {metrics.transport.total} evaluaciones validadas con ambos datos{mode === 'comparativo' ? ' (corte final)' : ''}</p>
+        </div>
+        <strong className="tabular-nums">{finite(metrics.transport.rate) ? 'B/. ' + show(metrics.transport.rate, '/km') : 'Sin datos'}</strong>
       </div>
     </section>
     <section aria-labelledby="pipeline-heading">
