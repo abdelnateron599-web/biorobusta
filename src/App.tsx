@@ -1,8 +1,9 @@
-import {useCallback,useEffect,useState,type FormEvent} from 'react'
+import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react'
 import type {Session} from '@supabase/supabase-js'
-import {ArrowRight,CloudOff,Globe2,LayoutGrid,ListChecks,LockKeyhole,LogOut,MoreHorizontal,RefreshCw,Settings2,Wifi} from 'lucide-react'
+import {ArrowRight,CloudOff,Globe2,LayoutGrid,ListChecks,ListTodo,LockKeyhole,LogOut,MoreHorizontal,RefreshCw,Settings2,Wifi} from 'lucide-react'
 import {Dashboard,ExpedienteDrawer} from './components/Dashboard'
 import {RecordsView} from './components/RecordsView'
+import {ProducerFollowup} from './components/ProducerFollowup'
 import {PublicDashboard} from './components/PublicDashboard'
 import {SurveyForm} from './components/SurveyForm'
 import {Modal} from './components/ui'
@@ -88,8 +89,13 @@ const OFFLINE_ACCOUNT='biorural-authorized-device-v1'
 const lastAccount=()=>{try{return localStorage.getItem(OFFLINE_ACCOUNT)}catch{return null}}
 const rememberAccount=(uid:string|null)=>{try{if(uid)localStorage.setItem(OFFLINE_ACCOUNT,uid);else localStorage.removeItem(OFFLINE_ACCOUNT)}catch{/* IndexedDB remains authoritative for data. */}}
 function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
- const [workspace,setWorkspace]=useState<'matriz'|'registros'>('matriz')
+ const [workspace,setWorkspace]=useState<'matriz'|'registros'|'seguimiento'>('matriz')
  const [recordId,setRecordId]=useState<string|null>(null)
+ const followupStart=useRef<HTMLDivElement>(null)
+ const navigate=(next:typeof workspace,moveFocus=false)=>{
+  setRecordId(null);setWorkspace(next)
+  if(moveFocus)requestAnimationFrame(()=>followupStart.current?.focus())
+ }
  const [data,setData]=useState(VACIO),[role,setRole]=useState<Rol|null|undefined>(undefined),[pending,setPending]=useState<Pending>([]),[online,setOnline]=useState(navigator.onLine),[error,setError]=useState(''),[notice,setNotice]=useState(''),[form,setForm]=useState<Expediente|null>(null),[promotion,setPromotion]=useState<{parcela:Parcela;stage:Eslabon}|null>(null),[catalogs,setCatalogs]=useState(false),[catalogReady,setCatalogReady]=useState(false),[formIssue,setFormIssue]=useState<SurveyIssue|null>(null),[reviewId,setReviewId]=useState<string|null>(null),[reviewedTask,setReviewedTask]=useState<Task|undefined>(undefined)
  const load=useCallback(async(known?:Rol|null)=>{
   setPending(await getQueue(uid))
@@ -176,8 +182,9 @@ function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
  {role===undefined?<p className="panel">Comprobando permisos…</p>:role===null?<p className="panel">{online?'La cuenta no está habilitada para el proyecto.': 'Inicia sesión con conexión en este dispositivo antes de usarlo en campo.'}</p>:
  <>
  {!form&&<nav className="workspace-switch mb-4" aria-label="Área de trabajo">
-  <button type="button" className="secondary" aria-pressed={workspace==='matriz'} onClick={()=>{setRecordId(null);setWorkspace('matriz')}}><LayoutGrid size={17} aria-hidden="true"/> Matriz</button>
-  <button type="button" className="secondary" aria-pressed={workspace==='registros'} onClick={()=>{setRecordId(null);setWorkspace('registros')}}><ListChecks size={17} aria-hidden="true"/> Registros</button>
+  <button type="button" className="secondary" aria-pressed={workspace==='matriz'} onClick={()=>navigate('matriz')}><LayoutGrid size={17} aria-hidden="true"/> Matriz</button>
+  <button type="button" className="secondary" aria-pressed={workspace==='registros'} onClick={()=>navigate('registros')}><ListChecks size={17} aria-hidden="true"/> Registros</button>
+  <button type="button" className="secondary" aria-pressed={workspace==='seguimiento'} onClick={()=>navigate('seguimiento')}><ListTodo size={17} aria-hidden="true"/> Seguimiento</button>
  </nav>}
  {!form&&pending.some(t=>t.error)&&<section className="panel queue-panel mb-4"><h2 className="font-bold">Cambios aún no enviados</h2>{pending.filter(t=>t.error).map(t=>{const fix=repairIssue(t),conflict=canReviewConflict(t);return <div key={t.id} id={'pending-'+t.id} tabIndex={-1} className="mt-2 grid min-w-0 gap-1 border-t pt-2"><div className="[overflow-wrap:anywhere]">{t.data.kind==='survey'?t.data.value.productor.codigo_productor||'Borrador sin código':'Evidencia de eslabón'} · {fix?.error??t.error}</div><div className="flex flex-wrap gap-2">{conflict&&<button className="button" type="button" disabled={!online} onClick={()=>setReviewId(t.id)}>Revisar diferencias</button>}{conflict&&!online&&<p className="self-center text-sm">Conéctate para revisar la versión actual.</p>}{t.data.kind==='survey'&&<button className="secondary" onClick={()=>{if(t.data.kind!=='survey')return;const x=t.data.value
   if(conflict)setNotice('Estás viendo la copia de este dispositivo. Vuelve al tablero y usa Revisar diferencias para compararla sin perderla.')
@@ -185,9 +192,12 @@ function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
  }}>{fix?'Ir a corregir':'Abrir copia local'}</button>}<button className="secondary" onClick={()=>{if(window.confirm('¿Descartar el cambio pendiente de este dispositivo?'))void removePending(uid,t.id)}}>Descartar</button></div></div>})}</section>}
  {form&&<SurveyForm key={form.evaluacion.id} initial={form} initialIssue={formIssue} territorios={combined.territorios.filter(t=>t.activo!==false||t.id===form.productor.territorio_id)} equivalencias={combined.equivalencias} role={role} online={online} catalogReady={catalogReady} codeTaken={codeTaken} onRefreshTerritory={refresh} onOpenCatalogs={role==='coordinador'?()=>setCatalogs(true):undefined} onClose={()=>openForm(null)} onSave={save}/>}
  {
- workspace==='registros'?<div hidden={!!form}><RecordsView data={data} pending={pending} online={online} onOpenRecord={setRecordId} onOpenPending={openPending} onNew={()=>openForm(nuevo())}/></div>:!form&&
- <Dashboard datos={combined} onNew={()=>openForm(nuevo())} onEdit={editRecord} onPromote={promote}/>}
- {!form&&workspace==='registros'&&recordId&&<ExpedienteDrawer datos={data} parcelaId={recordId} onClose={()=>setRecordId(null)} onEdit={editRecord} onPromote={promote}/>}
+ workspace==='registros'?<div hidden={!!form}><RecordsView data={data} pending={pending} online={online} onOpenRecord={setRecordId} onOpenPending={openPending} onNew={()=>openForm(nuevo())}/></div>
+ :workspace==='seguimiento'?<div ref={followupStart} tabIndex={-1} hidden={!!form} aria-label="Seguimiento de productores">
+   {catalogReady?<>{!online&&<p className="tag mb-3">Mostrando el último registro sincronizado en este dispositivo</p>}<ProducerFollowup data={data} onOpenRecord={setRecordId}/></>:<p className="panel">{error||'Cargando registros de seguimiento…'}</p>}
+ </div>:!form&&
+ <Dashboard datos={combined} onNew={()=>openForm(nuevo())} onEdit={editRecord} onPromote={promote} onFollowup={()=>navigate('seguimiento',true)}/>}
+ {!form&&workspace!=='matriz'&&recordId&&<ExpedienteDrawer datos={data} parcelaId={recordId} onClose={()=>setRecordId(null)} onEdit={editRecord} onPromote={promote}/>}
  {promotion&&<Advancement parcela={promotion.parcela} start={promotion.stage} onClose={()=>setPromotion(null)} onSave={async v=>{await queueEvidence(uid,v);setNotice('Evidencia guardada en el dispositivo. Se sincronizará al conectar.');void sync(uid).catch(e=>setError(message(e)))}}/>}
  {reviewId&&<ConflictDialog key={reviewId} id={reviewId} uid={uid} territorios={combined.territorios} onClose={()=>setReviewId(null)} onPrepare={(x,expected)=>{setReviewId(null);openForm(x,null,expected);setNotice('Abriste el formulario revisado. No se ha enviado nada. Confirma los datos y guarda cuando estén listos.')}}/>}
  {catalogs&&role==='coordinador'&&<Catalogs data={data} onClose={()=>setCatalogs(false)} reload={refresh}/>}</>}

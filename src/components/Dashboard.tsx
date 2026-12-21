@@ -1,6 +1,6 @@
 import {ubicacionDeProductor} from '../territorioManual'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, ClipboardList, Coffee, Leaf, Plus, Search, ShieldCheck, SlidersHorizontal, Sprout, TrendingUp, Truck, Wallet, Wheat, X } from 'lucide-react'
+import { ArrowRight, ClipboardList, Coffee, Droplets, Handshake, Leaf, ListTodo, Plus, Search, ShieldCheck, SlidersHorizontal, Sprout, TrendingUp, Truck, Wallet, Wheat, X } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { db } from '../supabaseClient'
 import {OriginHero} from './OriginHero'
@@ -16,6 +16,7 @@ type Props = {
   onEdit: (parcela: Parcela, tipo: TipoEvaluacion) => void
   onPromote: (parcela: Parcela, eslabon: Eslabon) => void
   onNew: () => void
+  onFollowup?: () => void
 }
 
 const ESCALONES: { id: Eslabon; nombre: string; detalle: string; color: string }[] = [
@@ -55,6 +56,20 @@ export function harvestTransportMetric(records: TransportInput[]) {
 const ratio = (values: (boolean | null | undefined)[]) => {
   const known = values.filter((value): value is boolean => typeof value === 'boolean')
   return known.length ? known.filter(Boolean).length / known.length * 100 : null
+}
+export function operationalCoverage(records:Pick<Evaluacion,'encuesta_v2'|'acceso_credito'|'asistencia_tecnica_12m'>[]){
+  const count=(values:(boolean|null|undefined)[])=>{
+    const known=values.filter((value):value is boolean=>typeof value==='boolean')
+    return {yes:known.filter(Boolean).length,answered:known.length,total:values.length}
+  }
+  return {
+    water:count(records.map(e=>{
+      const value=e.encuesta_v2?.answers.disponibilidad_agua
+      return value==='falta_en_algun_momento'?true:value==='todo_el_anio'?false:null
+    })),
+    credit:count(records.map(e=>e.acceso_credito)),
+    assistance:count(records.map(e=>e.asistencia_tecnica_12m)),
+  }
 }
 const normalize = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es').trim()
 const units = (coffee: number | null | undefined, area: number | null | undefined) => finite(coffee) && finite(area) && area > 0 ? coffee / area : null
@@ -309,7 +324,7 @@ export function ExpedienteDrawer({datos,parcelaId,onClose,onEdit,onPromote}:Pick
  return <Detail key={row.parcela.id} row={row} equivalencias={datos.equivalencias} onClose={onClose} onEdit={onEdit} onPromote={onPromote}/>
 }
 
-export function Dashboard({ datos, onEdit, onPromote, onNew }: Props) {
+export function Dashboard({ datos, onEdit, onPromote, onNew, onFollowup }: Props) {
   const [mode, setMode] = useState<Vista>('inicial')
   const [query, setQuery] = useState('')
   const [district, setDistrict] = useState('')
@@ -338,7 +353,9 @@ export function Dashboard({ datos, onEdit, onPromote, onNew }: Props) {
   const active = master.find(row => row.parcela.id === open)
   const unclassified = shown.filter(row => !row.eslabon)
   const filtersActive=Boolean(query||district||community||stage||status)
-  const visibleCount=(n:number)=>n===1?'1 productor':number.format(n)+' productores'
+  const visibleCount=(n:number)=>n===1?'1 finca':number.format(n)+' fincas'
+  const producerCount=new Set(shown.map(row=>row.productor.id)).size
+  const resources=operationalCoverage(metrics.records)
   return <div className="dashboard-layout">
     <OriginHero kicker="PROYECTO BIOROBUSTA · ACARO OBC" title="Matriz de seguimiento" description="Línea base y avance del proyecto BioRobusta." stamp="SEGUIMIENTO DE CAMPO" action={<button className="button" type="button" onClick={onNew}><Plus size={18} aria-hidden="true"/> Nuevo productor</button>}/>
     <div className="panel dashboard-controls">
@@ -346,7 +363,7 @@ export function Dashboard({ datos, onEdit, onPromote, onNew }: Props) {
         {([['inicial', 'Evaluación inicial'], ['final', 'Evaluación final'], ['comparativo', 'Comparativo']] as const).map(([id, label]) =>
           <button key={id} className={id === mode ? 'button' : 'secondary'} type="button" aria-pressed={id === mode} onClick={() => setMode(id)}>{label}</button>)}
       </div>
-       <span className="dashboard-count" aria-live="polite">{visibleCount(shown.length)}{filtersActive?' en este filtro':''}</span>
+       <span className="dashboard-count" aria-live="polite">{visibleCount(shown.length)} · {number.format(producerCount)} {producerCount===1?'productor':'productores'}{filtersActive?' en este filtro':''}</span>
       </div>
       <div className="dashboard-tools">
        <label className="dashboard-search"><Search size={17} aria-hidden="true"/><span className="sr-only">Buscar productor</span><input className="input" type="search" placeholder="Nombre o BIO-001" value={query} onChange={e => setQuery(e.target.value)} /></label>
@@ -363,7 +380,10 @@ export function Dashboard({ datos, onEdit, onPromote, onNew }: Props) {
       </details>
     </div>
     <section aria-labelledby="overview-heading">
-      <div className="section-heading"><p className="eyebrow">RESUMEN DEL CORTE</p><h2 id="overview-heading">Indicadores del proyecto</h2></div>
+      <div className="mb-2 flex flex-wrap items-end justify-between gap-3">
+        <div className="section-heading"><p className="eyebrow">RESUMEN DEL CORTE</p><h2 id="overview-heading">Indicadores del proyecto</h2></div>
+        {onFollowup&&<button type="button" className="secondary" onClick={onFollowup}><ListTodo size={17} aria-hidden="true"/> Ver eslabones y alertas <ArrowRight size={16} aria-hidden="true"/></button>}
+      </div>
       <p className="mb-1 text-xs font-semibold text-slate-700">Ejecución: 18 meses · Horizonte de seguimiento: 24 meses</p>
       <p className="mb-2 text-xs text-slate-600">{mode === 'comparativo' ? 'Comparación sobre parcelas con ambos cortes validados. Margen, transporte, EPP y registro corresponden al corte final de ese mismo grupo.' : 'Indicadores calculados únicamente con evaluaciones validadas del corte seleccionado.'}</p>
       <div className="overview-grid grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -384,6 +404,21 @@ export function Dashboard({ datos, onEdit, onPromote, onNew }: Props) {
         </div>
         <strong className="tabular-nums">{finite(metrics.transport.rate) ? 'B/. ' + show(metrics.transport.rate, '/km') : 'Sin datos'}</strong>
       </div>
+      <details className="panel mt-3 p-4">
+        <summary className="cursor-pointer font-semibold">Agua, crédito y asistencia técnica</summary>
+        <p className="my-2 text-xs text-slate-600">Datos declarados en el corte {mode==='comparativo'?'final de las fincas con ambos cortes validados':'seleccionado'}. Una respuesta vacía no cuenta como «No».</p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {([
+            [Droplets,'Falta agua en algún momento',resources.water],
+            [Wallet,'Tiene acceso a crédito',resources.credit],
+            [Handshake,'Recibió asistencia técnica en los últimos 12 meses',resources.assistance],
+          ] as const).map(([Icon,label,value])=><div className="rounded-xl border border-emerald-900/15 bg-white/80 p-3" key={label}>
+            <p className="flex items-start gap-2 text-sm font-semibold"><Icon size={17} className="shrink-0" aria-hidden="true"/>{label}</p>
+            <p className="mt-2 font-bold tabular-nums">{value.answered?number.format(value.yes)+' de '+number.format(value.answered):'Sin datos'}</p>
+            <p className="mt-1 text-xs text-slate-600">{number.format(value.total-value.answered)} sin respuesta de {number.format(value.total)} fincas del corte</p>
+          </div>)}
+        </div>
+      </details>
     </section>
     <section aria-labelledby="pipeline-heading">
       <div className="section-heading"><p className="eyebrow">DEL CAFETAL AL MERCADO</p><h2 id="pipeline-heading">Cadena de valor</h2></div><p className="mb-3 text-sm text-slate-600">Eslabón actual según bitácora; los indicadores de cada tarjeta siguen el corte seleccionado{mode === 'comparativo' ? ' (final)' : ''}.</p>
