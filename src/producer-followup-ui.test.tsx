@@ -38,7 +38,7 @@ describe('seguimiento privado por finca',()=>{
  it('muestra la fuente y solo los datos que hacen falta para dar seguimiento',()=>{
   const html=renderToStaticMarkup(<ProducerFollowup data={data} onOpenRecord={()=>{}}/>)
   expect(html).toContain('Seguimiento por productor')
-  expect(html).toContain('2 productores · 2 fincas · Una fila por finca')
+  expect(html).toContain('2 productores · 2 fincas')
   expect(html).toContain('Pendientes identificados')
   expect(html).toContain('Por confirmar')
   expect(html).toContain('Análisis de suelo: Sí, reportado (0)')
@@ -46,6 +46,8 @@ describe('seguimiento privado por finca',()=>{
   expect(html).toContain('Nunca se ha realizado')
   expect(html).toContain('sin corte validado')
   expect(html).toContain('Línea base ·')
+  expect(html).toContain('records-flow__row-details')
+  expect(html).toContain('Ver análisis y documentos')
   expect(html).toContain('Abrir expediente de Mónica de Ejemplo · La Luz')
   expect(html).not.toContain('NO-SHOW')
   const htmlOld=renderToStaticMarkup(<ProducerFollowup data={{...data,evaluaciones:[{...record,analisis_suelo_nunca:false,analisis_suelo_12m:false}]}} onOpenRecord={()=>{}}/>)
