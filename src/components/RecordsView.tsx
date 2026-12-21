@@ -1,5 +1,5 @@
 import {ubicacionDeProductor} from '../territorioManual'
-import {useId,useMemo,useState} from 'react'
+import {useEffect,useId,useMemo,useRef,useState} from 'react'
 import {ArrowRight,ClipboardList,CloudOff,FileWarning,Plus,Search} from 'lucide-react'
 import type {Task} from '../syncService'
 import {ESLABONES,ESLABON_LABEL,type DatosProyecto,type Estado,type Evaluacion,type Parcela,type Productor,type TipoEvaluacion} from '../types'
@@ -19,6 +19,7 @@ export type RecordsViewProps={
  onOpenPending:(task:Task)=>void
  onNew?:()=>void
  online?:boolean
+ startInQueue?:boolean
 }
 const clean=(text:string)=>text.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('es').trim()
 const valid=(e?:Evaluacion)=>e?.estado_validacion==='validado'
@@ -158,10 +159,12 @@ function LocalCard({row,onOpen,online}:{row:PendingRecord;onOpen:(t:Task)=>void;
 }
 
 const pageSize=24
-export function RecordsView({data,pending,onOpenRecord,onOpenPending,onNew,online=true}:RecordsViewProps){
- const [filter,setFilter]=useState<RecordsFilter>('todos'),[query,setQuery]=useState(''),[limit,setLimit]=useState(pageSize),[sort,setSort]=useState<StageSort>('avanzado')
+export function RecordsView({data,pending,onOpenRecord,onOpenPending,onNew,online=true,startInQueue=false}:RecordsViewProps){
+ const [filter,setFilter]=useState<RecordsFilter>(()=>startInQueue?'pendientes':'todos'),[query,setQuery]=useState(''),[limit,setLimit]=useState(pageSize),[sort,setSort]=useState<StageSort>('avanzado')
  const model=useMemo(()=>buildRecordsView(data,pending),[data,pending])
  const filterId=useId(),localOnly=filter==='pendientes'
+ const startHeading=useRef<HTMLHeadingElement>(null)
+ useEffect(()=>{if(startInQueue)startHeading.current?.focus()},[startInQueue])
  const counts=useMemo(()=>Object.fromEntries(recordFilters.map(({id})=>[id,id==='pendientes'?model.local.filter(r=>findText(r.search,query)).length:filterOfficialRecords(model.official,id,query).length])),[model,query])
  const official=localOnly?[]:orderByChain(filterOfficialRecords(model.official,filter,query),sort)
  const local=localOnly?model.local.filter(r=>findText(r.search,query)):[]
@@ -172,8 +175,8 @@ export function RecordsView({data,pending,onOpenRecord,onOpenPending,onNew,onlin
   <header className="panel flex flex-wrap items-center justify-between gap-4">
    <div className="min-w-0">
     <div className="eyebrow flex items-center gap-2"><ClipboardList size={16} aria-hidden="true"/>Seguimiento de campo</div>
-    <div className="section-heading mt-2"><h2 id={filterId+'-title'}>Registros</h2></div>
-    <p className="text-sm text-slate-700">Consulta los expedientes, revisa a quién le falta un corte y localiza los cambios que aún no se han enviado.</p>
+    <div className="section-heading mt-2"><h2 id={filterId+'-title'} tabIndex={-1} ref={startHeading} className="records-view__heading">{localOnly?'Registros sin enviar':'Registros'}</h2></div>
+    <p className="text-sm text-slate-700">{localOnly?(online?'Los cambios están en este dispositivo. Usa «Sincronizar» para enviarlos; si un cambio requiere atención, ábrelo y corrige lo indicado.':'Los cambios están en este dispositivo. Cuando vuelva la conexión podrán enviarse; si un cambio requiere atención, ábrelo y corrige lo indicado.'):'Consulta los expedientes, revisa a quién le falta un corte y localiza los cambios que aún no se han enviado.'}</p>
    </div>
    {onNew&&<button className="button" type="button" onClick={onNew}><Plus size={17} aria-hidden="true"/>Nuevo productor</button>}
   </header>

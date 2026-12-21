@@ -15,7 +15,7 @@ type Props = {
   datos: DatosProyecto
   onEdit: (parcela: Parcela, tipo: TipoEvaluacion) => void
   onPromote: (parcela: Parcela, eslabon: Eslabon) => void
-  onNew: () => void
+  onNew?: () => void
   onFollowup?: () => void
 }
 
@@ -357,7 +357,7 @@ export function Dashboard({ datos, onEdit, onPromote, onNew, onFollowup }: Props
   const producerCount=new Set(shown.map(row=>row.productor.id)).size
   const resources=operationalCoverage(metrics.records)
   return <div className="dashboard-layout">
-    <OriginHero kicker="PROYECTO BIOROBUSTA · ACARO OBC" title="Matriz de seguimiento" description="Línea base y avance del proyecto BioRobusta." stamp="SEGUIMIENTO DE CAMPO" action={<button className="button" type="button" onClick={onNew}><Plus size={18} aria-hidden="true"/> Nuevo productor</button>}/>
+    <OriginHero kicker="PROYECTO BIOROBUSTA · ACARO OBC" title="Matriz de seguimiento" description="Línea base y avance del proyecto BioRobusta." stamp="SEGUIMIENTO DE CAMPO" action={onNew&&<button className="button" type="button" onClick={onNew}><Plus size={18} aria-hidden="true"/> Nuevo productor</button>}/>
     <div className="panel dashboard-controls">
       <div className="dashboard-controls__bar"><div className="period-picker" role="group" aria-label="Periodo del tablero">
         {([['inicial', 'Evaluación inicial'], ['final', 'Evaluación final'], ['comparativo', 'Comparativo']] as const).map(([id, label]) =>
