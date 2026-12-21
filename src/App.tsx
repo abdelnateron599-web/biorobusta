@@ -3,6 +3,7 @@ import type {Session} from '@supabase/supabase-js'
 import {ArrowRight,CloudOff,Globe2,LayoutGrid,ListChecks,ListTodo,LockKeyhole,LogOut,MoreHorizontal,RefreshCw,Settings2,Wifi} from 'lucide-react'
 import {Dashboard,ExpedienteDrawer} from './components/Dashboard'
 import {RecordsView} from './components/RecordsView'
+import {WorkspaceQuickActions} from './components/WorkspaceQuickActions'
 import {ProducerFollowup} from './components/ProducerFollowup'
 import {PublicDashboard} from './components/PublicDashboard'
 import {SurveyForm} from './components/SurveyForm'
@@ -91,11 +92,14 @@ const rememberAccount=(uid:string|null)=>{try{if(uid)localStorage.setItem(OFFLIN
 function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
  const [workspace,setWorkspace]=useState<'matriz'|'registros'|'seguimiento'>('matriz')
  const [recordId,setRecordId]=useState<string|null>(null)
+ const [pendingEntry,setPendingEntry]=useState<number|null>(null)
+ const [syncing,setSyncing]=useState(false)
  const followupStart=useRef<HTMLDivElement>(null)
  const navigate=(next:typeof workspace,moveFocus=false)=>{
-  setRecordId(null);setWorkspace(next)
+  setRecordId(null);setPendingEntry(null);setWorkspace(next)
   if(moveFocus)requestAnimationFrame(()=>followupStart.current?.focus())
  }
+ const showQueue=()=>{setRecordId(null);setPendingEntry(previous=>(previous??0)+1);setWorkspace('registros')}
  const [data,setData]=useState(VACIO),[role,setRole]=useState<Rol|null|undefined>(undefined),[pending,setPending]=useState<Pending>([]),[online,setOnline]=useState(navigator.onLine),[error,setError]=useState(''),[notice,setNotice]=useState(''),[form,setForm]=useState<Expediente|null>(null),[promotion,setPromotion]=useState<{parcela:Parcela;stage:Eslabon}|null>(null),[catalogs,setCatalogs]=useState(false),[catalogReady,setCatalogReady]=useState(false),[formIssue,setFormIssue]=useState<SurveyIssue|null>(null),[reviewId,setReviewId]=useState<string|null>(null),[reviewedTask,setReviewedTask]=useState<Task|undefined>(undefined)
  const load=useCallback(async(known?:Rol|null)=>{
   setPending(await getQueue(uid))
@@ -121,6 +125,11 @@ function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
   void contact().then(connect).catch(e=>setError(message(e)))
   return()=>{active=false;window.clearTimeout(timer);if(channel)void db().removeChannel(channel);window.removeEventListener('online',changed);window.removeEventListener('offline',changed);window.removeEventListener('biorural-sync',synced)}
  },[uid,load,refresh])
+ const manualSync=()=>{
+  if(!online||syncing)return
+  setSyncing(true)
+  void sync(uid).finally(refresh).catch(e=>setError(message(e))).finally(()=>setSyncing(false))
+ }
  const openForm=(x:Expediente|null,issue:SurveyIssue|null=null,expected?:Task)=>{setForm(x);setFormIssue(issue);setReviewedTask(expected)}
  const save=async(x:Expediente,held?:SurveyIssue,health?:ReservedHealth)=>{
   if(health){
@@ -161,13 +170,14 @@ function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
    matches(t.data.value.productor,t.data.value.productor.codigo_productor):
    matches(t.data.value.parcela,t.data.value.parcela.codigo_parcela)))
  }
- return <Shell><div className="workspace-toolbar" aria-label="Estado del dispositivo">
-  <div className="workspace-toolbar__status">
+ const quickActions=Boolean(role)&&!form
+ return <Shell><div className="workspace-toolbar">
+  <div className="workspace-toolbar__status" role="status" aria-label="Estado del dispositivo">
    <span className={'tag connection '+(online?'':'offline')}>{online?<Wifi size={15} aria-hidden="true"/>:<CloudOff size={15} aria-hidden="true"/>}{online?'En línea':'Sin conexión'}</span>
-   {pending.length>0?<span className="tag pending-count">{pending.length} {pending.length===1?'pendiente':'pendientes'}</span>:<span className="workspace-toolbar__idle">Sin cambios pendientes</span>}
+   {quickActions&&pending.length===0&&<span className="workspace-toolbar__idle">Sin cambios pendientes</span>}
   </div>
   <div className="workspace-toolbar__actions">
-   <button className="secondary" disabled={!online} onClick={()=>void sync(uid).finally(refresh).catch(e=>setError(message(e)))}><RefreshCw size={16} aria-hidden="true"/> Sincronizar</button>
+   {quickActions&&<button type="button" className="secondary" disabled={!online||syncing} onClick={manualSync}><RefreshCw size={16} aria-hidden="true"/> {syncing?'Sincronizando…':'Sincronizar'}</button>}
    <details className="workspace-menu">
     <summary className="secondary" aria-label="Más opciones"><MoreHorizontal size={20} aria-hidden="true"/><span>Más</span></summary>
     <div className="workspace-menu__body">
@@ -177,6 +187,7 @@ function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
     </div>
    </details>
   </div>
+  {quickActions&&<WorkspaceQuickActions pending={pending.length} onNew={()=>openForm(nuevo())} onOpenQueue={showQueue}/>}
  </div>
  {error&&<p className="error mb-3" role="alert">{error}</p>}{notice&&<p className="tag mb-3" role="status">{notice}</p>}
  {role===undefined?<p className="panel">Comprobando permisos…</p>:role===null?<p className="panel">{online?'La cuenta no está habilitada para el proyecto.': 'Inicia sesión con conexión en este dispositivo antes de usarlo en campo.'}</p>:
@@ -192,11 +203,11 @@ function Team({uid,onLocalLogout}:{uid:string;onLocalLogout:()=>void}){
  }}>{fix?'Ir a corregir':'Abrir copia local'}</button>}<button className="secondary" onClick={()=>{if(window.confirm('¿Descartar el cambio pendiente de este dispositivo?'))void removePending(uid,t.id)}}>Descartar</button></div></div>})}</section>}
  {form&&<SurveyForm key={form.evaluacion.id} initial={form} initialIssue={formIssue} territorios={combined.territorios.filter(t=>t.activo!==false||t.id===form.productor.territorio_id)} equivalencias={combined.equivalencias} role={role} online={online} catalogReady={catalogReady} codeTaken={codeTaken} onRefreshTerritory={refresh} onOpenCatalogs={role==='coordinador'?()=>setCatalogs(true):undefined} onClose={()=>openForm(null)} onSave={save}/>}
  {
- workspace==='registros'?<div hidden={!!form}><RecordsView data={data} pending={pending} online={online} onOpenRecord={setRecordId} onOpenPending={openPending} onNew={()=>openForm(nuevo())}/></div>
+ workspace==='registros'?<div hidden={!!form}><RecordsView key={pendingEntry===null?'regular':pendingEntry} data={data} pending={pending} online={online} onOpenRecord={setRecordId} onOpenPending={openPending} startInQueue={pendingEntry!==null}/></div>
  :workspace==='seguimiento'?<div ref={followupStart} tabIndex={-1} hidden={!!form} aria-label="Seguimiento de productores">
    {catalogReady?<>{!online&&<p className="tag mb-3">Mostrando el último registro sincronizado en este dispositivo</p>}<ProducerFollowup data={data} onOpenRecord={setRecordId}/></>:<p className="panel">{error||'Cargando registros de seguimiento…'}</p>}
  </div>:!form&&
- <Dashboard datos={combined} onNew={()=>openForm(nuevo())} onEdit={editRecord} onPromote={promote} onFollowup={()=>navigate('seguimiento',true)}/>}
+ <Dashboard datos={combined} onEdit={editRecord} onPromote={promote} onFollowup={()=>navigate('seguimiento',true)}/>}
  {!form&&workspace!=='matriz'&&recordId&&<ExpedienteDrawer datos={data} parcelaId={recordId} onClose={()=>setRecordId(null)} onEdit={editRecord} onPromote={promote}/>}
  {promotion&&<Advancement parcela={promotion.parcela} start={promotion.stage} onClose={()=>setPromotion(null)} onSave={async v=>{await queueEvidence(uid,v);setNotice('Evidencia guardada en el dispositivo. Se sincronizará al conectar.');void sync(uid).catch(e=>setError(message(e)))}}/>}
  {reviewId&&<ConflictDialog key={reviewId} id={reviewId} uid={uid} territorios={combined.territorios} onClose={()=>setReviewId(null)} onPrepare={(x,expected)=>{setReviewId(null);openForm(x,null,expected);setNotice('Abriste el formulario revisado. No se ha enviado nada. Confirma los datos y guarda cuando estén listos.')}}/>}
