@@ -1,4 +1,6 @@
-# Guardado de salud en el registro
+# Guardado histórico de salud en el registro
+
+**Captura retirada.** La app privada ya no presenta el chequeo ni las condiciones de salud. Aplica `salud-pausar-captura.sql` después de `salud-guardado-reservado.sql`: impide nuevas respuestas incluso desde clientes anteriores, sin borrar registros ni cambiar permisos. Coordinación autorizada mantiene la retirada puntual a través del mecanismo reservado, fuera del formulario. No reactives esta captura al actualizar la app. Lo que sigue es contexto histórico.
 
 Preparación, no desplegada. No activar con datos reales hasta configurar el aviso aprobado y las cuentas nominales autorizadas. No incluir el usuario de prueba ni al consultor por el solo hecho de que tengan Coordinación.
 

@@ -4,17 +4,16 @@ import type {AnalysisSlot} from '../analysisEvidence'
 import {MAX_PLANTAS_POR_RANGO,RANGOS_SIEMBRA,conteoPlantas,resumenSiembras} from '../siembras'
 import {useLayoutEffect,useRef,useState} from 'react'
 import {ArrowLeft,ArrowRight,Check,ChevronDown,LocateFixed,Save} from 'lucide-react'
-import {SEXO_PRODUCTOR_LABEL,type Equivalencia,type Estado,type Evaluacion,type NivelEstudios,type Expediente,type Territorio,type TerritorioManual,type Rol} from '../types'
+import {SEXO_PRODUCTOR_LABEL,type Equivalencia,type Estado,type Evaluacion,type NivelEstudios,type Expediente,type Territorio,type TerritorioManual} from '../types'
 import {cerezaDisponible,cuadre,destinos,librasAQuintales,quintalesALibras,destinosSinProceso,mensajeCuadre,validar,validarSuperficies,type SurveyIssue} from '../validation'
 import {Choices,RecordCodeField,CostsEditor,Field,firstDuplicateLotCode,LotsEditor,SalesEditor,Section,type Option,type Value} from './SurveyControls'
 import {ActivityChoices,ConnectionChoices,LegalDocumentChoices,SalesChoices} from './SurveyFieldChoices'
-import {HealthSurvey,emptyHealth,reportableHealth,useHealthNotice} from './HealthSurvey'
-import type {ReservedHealth} from '../syncService'
 import {InputApplication} from './InputApplication'
 import {FieldCostCapture} from './FieldCostCapture'
 import {reusesHoneyWater,validateFieldCosts} from '../fieldCosts'
 import {cherryForProcessing,displayNumber,emptyV2,factorFor,FINANCIAL_FIELDS,normalizedQQ,reconcileFinancial,saveFactors,summarize,TOTAL_COST_CHOICE,validateV2,type Answer,type FinancialItem,type SurveyV2,type Technology} from '../surveyV2'
 import {db} from '../supabaseClient'
+import './survey-flow.css'
 const pasoNames=['Productor','Finca','Insumos','Manejo agronómico','Cosecha','Postcosecha y beneficio','Comercialización','Cierre']
 const fmt=(x:number)=>displayNumber(x)
 const u=(xs:string[])=>[...new Set(xs)].sort((a,b)=>a.localeCompare(b,'es'))
@@ -27,10 +26,9 @@ const qs:Record<string,string>={
  mo_normal_familiar:'Personas de la familia en labores regulares',mo_normal_contratada:'Jornaleros contratados en labores regulares',mo_cosecha_familiar:'Personas de la familia en cosecha',mo_cosecha_contratada:'Jornaleros contratados en cosecha',jornales_familiares_sin_pago:'Jornales familiares sin pago',
  usa_epp:'¿Utiliza EPP?',capacitado_agroquimicos:'¿Capacitado para aplicar agroquímicos?',tiene_botiquin:'¿Tiene botiquín?',agua_potable_jornada:'¿Tiene agua potable durante la jornada?',accidentes_12m:'¿Hubo accidentes en los últimos 12 meses?',acceso_centro_salud:'¿Tiene acceso a centro de salud?',
 }
-export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,online=false,codeTaken,onSave,onClose}:{initial:Expediente;territorios:Territorio[];equivalencias:Equivalencia[];role?:Rol;initialIssue?:SurveyIssue|null;online?:boolean;catalogReady?:boolean;onRefreshTerritory?:()=>Promise<void>;onOpenCatalogs?:()=>void;codeTaken?:(scope:'productor'|'parcela',id:string,code:string)=>boolean;onSave:(x:Expediente,held?:SurveyIssue,health?:ReservedHealth)=>Promise<void>;onClose:()=>void}){
+export function SurveyForm({initial,territorios,equivalencias,initialIssue,online=false,codeTaken,onSave,onClose}:{initial:Expediente;territorios:Territorio[];equivalencias:Equivalencia[];initialIssue?:SurveyIssue|null;online?:boolean;catalogReady?:boolean;onRefreshTerritory?:()=>Promise<void>;onOpenCatalogs?:()=>void;codeTaken?:(scope:'productor'|'parcela',id:string,code:string)=>boolean;onSave:(x:Expediente,held?:SurveyIssue)=>Promise<void>;onClose:()=>void}){
  const [x,set]=useState<Expediente>(structuredClone(initial)),[step,go]=useState(initialIssue?.paso??0),[error,setError]=useState(''),[issue,setIssue]=useState<SurveyIssue|null>(initialIssue??null),[gps,setGps]=useState(''),[saving,setSaving]=useState(false),[changed,setChanged]=useState(false),[refreshing,setRefreshing]=useState(false)
- const [stepsOpen,setStepsOpen]=useState(false),[health,setHealth]=useState(emptyHealth)
- const healthNotice=useHealthNotice(role==='coordinador'||role==='tecnico',online)
+ const [stepsOpen,setStepsOpen]=useState(false)
  const title=useRef<HTMLHeadingElement>(null),shell=useRef<HTMLElement>(null)
  useLayoutEffect(()=>{
   if(!issue)return
@@ -162,13 +160,8 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   const found=firstIssue(state)
   if(found&&state!=='borrador'){show(found);return}
   const held=found??(!p.territorio_id&&!p.territorio_manual?territoryIssue:undefined)
-  const conditions=reportableHealth(health),hasHealth=!!health.last||conditions.length>0
-  if(hasHealth&&(!online||!healthNotice||health.consentNotice!==healthNotice)){
-   show({paso:0,error:'Para guardar las respuestas de salud, conéctate y confirma el aviso vigente. También puedes omitirlas y guardar el resto del registro.'});return
-  }
-  if(hasHealth&&state==='borrador'&&held){show(held);return}
   setSaving(true);setError('')
-  try{await onSave(candidate,state==='borrador'?held:undefined,hasHealth&&healthNotice?{last:health.last,conditions,privacyNotice:healthNotice}:undefined)}catch(err){setError(err instanceof Error?err.message:'No se pudo guardar en el dispositivo.')}
+  try{await onSave(candidate,state==='borrador'?held:undefined)}catch(err){setError(err instanceof Error?err.message:'No se pudo guardar en el dispositivo.')}
   finally{setSaving(false)}
  }
  const attachment=(slot:AnalysisSlot)=><AnalysisAttachment slot={slot} pending={x.adjuntosAnalisis?.[slot]} saved={e[slot]} online={online} onChange={file=>{
@@ -176,7 +169,6 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
  }}/>
  const section=[
   <><Section title="Identificación"><RecordCodeField prefix="PRO" label="Código del productor" value={p.codigo_productor} {...checks('codigo_productor')} onChange={q=>master('productor','codigo_productor',q)}/><Field {...checks('tipo_beneficiario')} label="Tipo de beneficiario" kind="select" opts={[['directo','Beneficiario directo'],['indirecto','Beneficiario indirecto']]} val={p.tipo_beneficiario??null} onChange={q=>master('productor','tipo_beneficiario',q)}/>{m('productor','nombre_completo','Nombre completo')}{m('productor','telefono','Teléfono')}{m('productor','correo','Correo electrónico')}{m('productor','edad',undefined,'number',true)}<Field {...checks('sexo')} label="Sexo (opcional)" kind="select" opts={Object.entries(SEXO_PRODUCTOR_LABEL)} val={p.sexo==='intersexual'?null:p.sexo??null} hint={p.sexo==='intersexual'?'Hay una respuesta anterior guardada. Se conserva si no seleccionas otra.':'Registra solo lo que indique la persona. Puedes dejarlo en blanco.'} onChange={q=>{dismiss('sexo');dismiss('sexo_otro');setChanged(true);set(old=>({...old,actualizarMaestro:true,productor:{...old.productor,sexo:q as typeof p.sexo,sexo_otro:q==='otra_respuesta'?old.productor.sexo_otro??null:null}}))}}/>{p.sexo==='otra_respuesta'&&<Field {...checks('sexo_otro')} label="Especifica otra respuesta (opcional)" val={p.sexo_otro??null} onChange={q=>master('productor','sexo_otro',q)}/>}<Field label="Nivel más alto de estudios alcanzado" kind="select" opts={estudios} val={p.nivel_estudios??null} onChange={q=>master('productor','nivel_estudios',q)}/>{m('productor','anios_cultivando_robusta',undefined,'number',true)}{m('productor','pertenece_organizacion','¿Pertenece a una organización?','bool')}{p.pertenece_organizacion&&m('productor','organizacion_nombre','Nombre de la organización')}{m('productor','dependientes_economicos',undefined,'number',true)}{ev('fecha_levantamiento','Fecha de levantamiento','date')}</Section>
-   <HealthSurvey evaluationId={initial.evaluacion.id} revision={initial.evaluacion.revision} privacyNotice={healthNotice} canWithdraw={role==='coordinador'} value={health} onChange={v=>{setHealth(v);setChanged(true)}} disabled={saving}/>
    <Section title="Territorio">
     <p className="sm:col-span-2 text-sm text-slate-700">Escribe la ubicación directamente. Si aparece una sugerencia del catálogo, puedes usarla; no es obligatorio.</p>
     {fieldsOfTerritory.map(([key,label,field],i)=>{
@@ -331,7 +323,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   </Section></>
 
  ]
- return <section className="survey-shell" ref={shell}>
+ return <section className="survey-shell survey-flow" ref={shell} data-form-stage={step}>
   <div className="survey-masthead">
    <div><p className="eyebrow">Captura de campo · {e.tipo_evaluacion==='inicial'?'Evaluación inicial (línea base)':'Evaluación final'}</p><h1 tabIndex={-1} ref={title}>{pasoNames[step]}</h1></div>
    <button type="button" className="secondary survey-exit" onClick={()=>{if(!changed||window.confirm('¿Cerrar sin guardar estos cambios?'))onClose()}}><ArrowLeft size={16} aria-hidden="true"/> Volver al tablero</button>
@@ -344,7 +336,7 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
    <nav id="survey-navigation" aria-label="Pasos de evaluación" className={'survey-navigation'+(stepsOpen?' survey-navigation--open':'')}>{pasoNames.map((s,i)=><button type="button" className="survey-nav-item" key={s} aria-current={step===i?'step':undefined} onClick={()=>move(i)}><span aria-hidden="true">{String(i+1).padStart(2,'0')}</span>{s}</button>)}</nav>
   </div>
   {issue&&<p role="alert" tabIndex={-1} data-survey-message className="rounded-lg bg-red-50 p-3 font-semibold text-red-900">{issue.error}</p>}
-  {section[step]}{error&&<p role="alert" className="rounded-lg bg-red-50 p-3 font-semibold text-red-900">{error}</p>}
+  <div className="survey-flow__body">{section[step]}</div>{error&&<p role="alert" className="rounded-lg bg-red-50 p-3 font-semibold text-red-900">{error}</p>}
   {step===4&&<div aria-live="polite" className={'dark-glass harvest-validation sticky z-10 my-3 rounded-2xl p-3 '+(balance.balance&&balance.completo?'harvest-valid':'harvest-observed')}><strong>{balance.balance&&balance.completo?'Cereza cuadrada':'Cuadre de cereza pendiente'}</strong> · Distribuida {fmt(balance.n)} / {balance.total===null?'sin total':fmt(balance.total)} qq {balance.completo&&balance.diferencia!==null&&!balance.balance&&' · '+(balance.diferencia>0?'Sobran ':'Faltan ')+fmt(Math.abs(balance.diferencia))+' qq'}<progress aria-label="Porcentaje distribuido" className="block w-full" max={100} value={balance.total&&balance.total>0?Math.max(0,Math.min(100,100*balance.n/balance.total)):balance.balance?100:0}/></div>}
   <div className="survey-actions">
    <div className="survey-actions__navigation">

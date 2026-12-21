@@ -1,0 +1,57 @@
+/* One calm surface for the active survey step; fields and status cues stay distinct. */
+.survey-shell.survey-flow{
+ --survey-accent:#356e52;
+ --survey-tint:#e9f3eb;
+ --survey-line:#d6e2d7;
+ --survey-background:#fff;
+}
+.survey-flow[data-form-stage="1"],.survey-flow[data-form-stage="3"]{--survey-accent:#436959;--survey-tint:#ebf3ec}
+.survey-flow[data-form-stage="4"],.survey-flow[data-form-stage="5"]{--survey-accent:#865627;--survey-tint:#f7efe3}
+.survey-flow[data-form-stage="6"]{--survey-accent:#325d65;--survey-tint:#eaf3f4}
+.survey-flow .survey-masthead .eyebrow{color:var(--survey-accent)}
+.survey-flow .survey-journey{
+ background:transparent;border:0;border-bottom:1px solid var(--survey-line);
+ border-radius:0;box-shadow:none;backdrop-filter:none;padding:.1rem 0 .8rem;margin:0 0 1.25rem;
+}
+.survey-flow .survey-navigation:not(.survey-navigation--open){gap:.2rem .6rem}
+.survey-flow .survey-nav-item{
+ border-color:transparent;background:transparent;border-radius:.65rem;
+}
+.survey-flow .survey-nav-item span{color:var(--survey-accent);background:var(--survey-tint);border-radius:50%}
+.survey-flow .survey-nav-item:hover{background:var(--survey-tint)}
+.survey-flow .survey-nav-item[aria-current=step]{color:var(--color-forest-deep);background:var(--survey-tint);border-color:transparent;font-weight:780}
+.survey-flow .survey-nav-item[aria-current=step] span{color:#fff;background:var(--survey-accent)}
+.survey-flow__body{
+ background:var(--survey-background);
+ border-radius:clamp(.85rem,2.4vw,1.35rem);
+ padding:.85rem clamp(.85rem,3.5vw,2.2rem) 1.35rem; min-width:0;
+}
+.survey-flow .survey-flow__body .survey-step{
+ --glass-shadow:none;
+ background:transparent;box-shadow:none;backdrop-filter:none;
+ border:0;border-bottom:1px solid var(--survey-line);border-radius:0;
+ padding:.72rem 0 clamp(1.2rem,3vw,1.9rem);margin:1.2rem 0 1.65rem;min-inline-size:0;
+}
+.survey-flow .survey-flow__body > .survey-step:last-child{border-bottom:0;margin-bottom:0;padding-bottom:.4rem}
+.survey-flow .survey-flow__body .survey-step > legend{
+ padding:0;color:var(--color-forest-deep);font-size:clamp(1.2rem,1.1rem + .35vw,1.46rem);font-weight:770;
+}
+.survey-flow .survey-flow__body .survey-step > div{row-gap:1.05rem}
+.survey-flow .survey-flow__body .survey-options label{
+ border:0;border-bottom:1px solid #e5ece7;background:none;border-radius:0;
+ min-height:2.8rem;padding:.42rem .2rem;
+}
+.survey-flow .survey-flow__body .survey-options label:has(input:checked){
+ background:var(--survey-tint);border-bottom-color:transparent;
+ padding-inline:.5rem;border-radius:.55rem;color:var(--color-forest-deep)
+}
+.survey-flow .survey-detail-row{border-top:1px solid var(--survey-line);padding:1rem 0 .45rem}
+.survey-flow .survey-actions{
+ background:transparent;border:0;border-top:1px solid var(--survey-line);
+ border-radius:0;box-shadow:none;backdrop-filter:none;padding:.8rem 0;margin-top:1.2rem;
+}
+@media(max-width:540px){
+ .survey-flow .survey-flow__body .survey-step{padding-bottom:1.15rem}
+ .survey-flow .survey-flow__body .survey-step > div{row-gap:.88rem}
+ .survey-flow .survey-nav-item{min-height:2.75rem}
+}
