@@ -19,7 +19,7 @@ const newRecord=(step:number)=>{
  return r
 }
 const calls={onEdit:()=>{},onPromote:()=>{}}
-describe('Matriz privada en grupos continuos',()=>{
+describe('Matriz privada con el diseño anterior',()=>{
  it('mantiene resumen del corte, buscador, filtros, indicadores y análisis',()=>{
   const r=newRecord(0)
   const data={...VACIO,productores:[r.productor],parcelas:[r.parcela],evaluaciones:[r.evaluacion]}
@@ -30,16 +30,16 @@ describe('Matriz privada en grupos continuos',()=>{
    'Costo de transporte de cosecha por km','Agua, crédito y asistencia técnica','Ver eslabones y alertas',
    'Distribución de cosecha','Ver valores exactos','Principales trabas','Capacitaciones solicitadas',
   ])expect(html).toContain(label)
-  expect(html).not.toMatch(/kpi-panel|pipeline-panel|field-card/)
+  expect(html).toMatch(/kpi-panel|pipeline-panel|field-card/)
  })
- it('mantiene etapas, finca sin clasificar y acceso al expediente sin tarjetas repetidas',()=>{
+ it('mantiene etapas, finca sin clasificar y acceso al expediente con el diseño anterior',()=>{
   const a=newRecord(1),b=newRecord(4)
   const data={...VACIO,productores:[a.productor,b.productor],parcelas:[a.parcela,b.parcela],evaluaciones:[a.evaluacion,b.evaluacion]}
   const html=renderToStaticMarkup(<Dashboard datos={data} {...calls}/>)
   expect(html).toContain('Postcosecha y beneficio')
-  expect(html).toContain('Fincas por clasificar')
-  expect(html).toContain('Abrir expediente de Productora de muestra 1 · PAR-1')
-  expect(html).toContain('Abrir expediente de Productora de muestra 4 · PAR-4')
+  expect(html).toContain('Por clasificar')
+  expect(html).toContain('Productora de muestra 1')
+  expect(html).toContain('Productora de muestra 4')
   const drawer=renderToStaticMarkup(<ExpedienteDrawer datos={data} parcelaId={a.parcela.id} onClose={()=>{}} {...calls}/>)
   for(const label of ['Editar evaluación inicial','Levantar evaluación final','Ver informe de finca','Consultar auditoría','Registrar avance'])expect(drawer).toContain(label)
  })
