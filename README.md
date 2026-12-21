@@ -103,3 +103,9 @@ Aplica [insumos-aplicacion.sql](insumos-aplicacion.sql) después de `adjuntos-br
 Aplica [territorio-manual.sql](territorio-manual.sql) después de `adjuntos-brix.sql` y antes de publicar. Distrito, corregimiento y comunidad se pueden escribir directamente; lugar poblado es opcional. El catálogo ofrece sugerencias y no se modifica al guardar la ficha. Se conserva la ubicación histórica y no se publican los textos ingresados.
 
 Aplica [registro-v3-perfil.sql](registro-v3-perfil.sql) antes del despliegue. Añade el detalle opcional de sexo y la categoría de beneficiario sin preclasificar registros. La migración no activa las preguntas de salud. El autoconsumo de cereza se ingresa en libras y el balance mantiene quintales.
+
+### Costos de campo y seguimiento
+
+Aplica `costos-campo-v2.sql` después de `agua-finca.sql` y antes de publicar el formulario. No reescribe expedientes. El tablero conserva los cortes inicial y final y muestra un horizonte operativo de 24 meses para un proyecto de 18 meses; no implica un borrado ni cambia el tratamiento de los datos de salud.
+
+El costo de cosecha por día se calcula como personas × días por persona × tarifa; por lata, como latas pagadas × tarifa. En forma mixta se suman solo pagos distintos. Puedes confirmar el total calculado en el rubro sin sumarlo a un monto anterior. El transporte usa kilómetros y el costo de los mismos traslados, sin duplicar el costo histórico por quintal. En el tablero, el indicador B/./km se calcula con los registros del corte que tienen ambas cifras y distancia positiva. El autoconsumo se conserva como peso, no como ingreso.

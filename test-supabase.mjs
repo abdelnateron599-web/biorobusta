@@ -428,5 +428,57 @@ try {
   const savedWater=await put(id(933),3,{...start,parcela_id:id(932),unidad_original:'Quintal',cantidad_original:10,encuesta_v2:{...fieldSurvey,answers:waterAnswers}});
   assert.deepEqual(savedWater.encuesta_v2.answers.fuentes_agua,waterAnswers.fuentes_agua);
   assert.equal(savedWater.encuesta_v2.answers.disponibilidad_agua,waterAnswers.disponibilidad_agua);
-  console.log('SQL ejecutado: RLS, conversión, validación, edición con revisiones, auditoría, bitácora y supresión pública.');
+  await pg.exec('reset role');
+  const fieldCostsMigration=await fs.readFile(new URL('./costos-campo-v2.sql',import.meta.url),'utf8');
+  await pg.exec(fieldCostsMigration);
+  await pg.exec(fieldCostsMigration);
+  const answersWithCosts={jornales_regular_dias_persona:7.5,jornales_regular_tarifa:12.5,
+    jornales_cosecha_modalidad:'mixto',jornales_cosecha_personas_dia:2,jornales_cosecha_dias_persona:5,
+    jornales_cosecha_tarifa_dia:15,jornales_cosecha_latas:30,jornales_cosecha_tarifa_lata:2,
+    transporte_cosecha_km:20,transporte_cosecha_costo:45.5,
+    reuso_aguas_mieles:'Riego autorizado de ensayo',credito_detalle:'Crédito de prueba'};
+  assert.equal(await validV2(enc(answersWithCosts,[],[])),true);
+  assert.equal(await validV2(enc({transporte_cosecha_km:0,transporte_cosecha_costo:0},[],[])),true);
+  assert.equal(await validV2(enc({transporte_cosecha_km:12,transporte_cosecha_costo:null},[],[])),true);
+  for(const answer of [null,'dia','lata','mixto'])assert.equal(await validV2(enc({jornales_cosecha_modalidad:answer},[],[])),true);
+  for(const answers of [{transporte_cosecha_km:'12'},{transporte_cosecha_km:0,transporte_cosecha_costo:3},
+    {jornales_cosecha_latas:-1},{jornales_regular_tarifa:1000000000},{jornales_cosecha_modalidad:['mixto']},
+    {reuso_aguas_mieles:'  \t\n'},{credito_detalle:'x'.repeat(501)},{credito_detalle:true},{salud_privada:'restringido'}]){
+    assert.equal(await validV2(enc(answers,[],[])),false);
+  }
+  await assume('authenticated',id(1));
+  const lastMile={...dry,id:'ultimo',operation:'Transporte final',total:10};
+  await pg.query(`insert into public.productores(id,codigo_productor,nombre_completo,territorio_id) values ($1,$2,$3,$4)`,[id(937),'PRO-937','Productor costos de prueba',id(81)]);
+  await pg.query(`insert into public.parcelas_biorural(id,productor_id,codigo_parcela) values ($1,$2,$3)`,[id(934),id(937),'PAR-934']);
+  const baseCost={parcela_id:id(934),tipo_evaluacion:'inicial',destino_aguas_mieles:'Reutilización',acceso_credito:true};
+  const projectCosts={...answersWithCosts,qq_transporte:120,tarifa_transporte:2};
+  let costs=await put(id(935),0,{...baseCost,encuesta_v2:enc(projectCosts,[lastMile],[])});
+  assert.equal(costs.costos_desglose.transporte,55.5); // 45.50 + 10, never + 120×2.
+  assert.equal(costs.costo_monetario_total,55.5);
+  for(const [key,value] of Object.entries(projectCosts))assert.deepEqual(costs.encuesta_v2.answers[key],value);
+  await fail(()=>put(id(935),1,{encuesta_v2:enc({...projectCosts,transporte_cosecha_km:0},[],[])}),'23514');
+  costs=await put(id(935),1,{encuesta_v2:enc({},[lastMile],[])});
+  assert.equal(costs.costos_desglose.transporte,55.5); // Cliente anterior, no borra detalle moderno.
+  assert.equal(costs.encuesta_v2.answers.jornales_cosecha_personas_dia,2);
+  assert.equal(costs.encuesta_v2.answers.credito_detalle,answersWithCosts.credito_detalle);
+  assert.equal(costs.encuesta_v2.answers.qq_transporte,120);
+  assert.equal(costs.encuesta_v2.answers.tarifa_transporte,2);
+  costs=await put(id(935),2,{encuesta_v2:enc({...costs.encuesta_v2.answers,conciliacion_transporte:'detalle',
+    conciliacion_revision:2,transporte_cosecha_costo:null,credito_detalle:null},[lastMile],[])});
+  assert.equal(costs.costos_desglose.transporte,55.5); // Un campo faltante no reemplaza el total ni activa qq × tarifa.
+  assert.equal(costs.encuesta_v2.answers.transporte_cosecha_costo,null);
+  assert.equal(costs.encuesta_v2.answers.credito_detalle,null);
+  costs=await put(id(935),3,{encuesta_v2:enc({...costs.encuesta_v2.answers,conciliacion_transporte:'detalle',
+    conciliacion_revision:3,transporte_cosecha_costo:0},[lastMile],[])});
+  assert.equal(costs.costos_desglose.transporte,10); // El costo de cosecha cero es una respuesta, no un faltante.
+  costs=await put(id(935),4,{encuesta_v2:enc({...costs.encuesta_v2.answers,conciliacion_transporte:'detalle',
+    conciliacion_revision:4,transporte_cosecha_km:null,transporte_cosecha_costo:null},[lastMile],[])});
+  assert.equal(costs.costos_desglose.transporte,250); // Ambas nuevas respuestas retiradas, aún queda método histórico.
+  const partialCost=await put(id(936),0,{...baseCost,tipo_evaluacion:'final',
+    encuesta_v2:enc({qq_transporte:120,tarifa_transporte:2,transporte_cosecha_km:20},[lastMile],[])});
+  assert.equal(partialCost.costos_desglose?.transporte??null,null);
+  await assume('anon');
+  await fail(()=>put(id(935),5,{encuesta_v2:enc(projectCosts,[],[])}),'42501');
+  assert.doesNotMatch(JSON.stringify((await one('select public.resumen_publico() p')).p),/transporte_cosecha|Crédito de prueba|aguas_mieles|jornales_cosecha/);
+  console.log('SQL ejecutado: RLS, conversión, validación, edición con revisiones, auditoría, bitácora, costos de campo y supresión pública.');
 } finally {await pg.close()}

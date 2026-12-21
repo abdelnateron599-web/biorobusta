@@ -11,7 +11,9 @@ import {ActivityChoices,ConnectionChoices,LegalDocumentChoices,SalesChoices} fro
 import {HealthSurvey,emptyHealth,reportableHealth,useHealthNotice} from './HealthSurvey'
 import type {ReservedHealth} from '../syncService'
 import {InputApplication} from './InputApplication'
-import {cherryForProcessing,displayNumber,emptyV2,factorFor,FINANCIAL_FIELDS,money,normalizedQQ,reconcileFinancial,saveFactors,summarize,TOTAL_COST_CHOICE,validateV2,type Answer,type FinancialItem,type SurveyV2,type Technology} from '../surveyV2'
+import {FieldCostCapture} from './FieldCostCapture'
+import {reusesHoneyWater,validateFieldCosts} from '../fieldCosts'
+import {cherryForProcessing,displayNumber,emptyV2,factorFor,FINANCIAL_FIELDS,normalizedQQ,reconcileFinancial,saveFactors,summarize,TOTAL_COST_CHOICE,validateV2,type Answer,type FinancialItem,type SurveyV2,type Technology} from '../surveyV2'
 import {db} from '../supabaseClient'
 const pasoNames=['Productor','Finca','Insumos','Manejo agronómico','Cosecha','Postcosecha y beneficio','Comercialización','Cierre']
 const fmt=(x:number)=>displayNumber(x)
@@ -22,7 +24,7 @@ const registry:Option[]=[['si','Sí'],['no','No'],['en_tramite','En trámite'],[
 const estudios:[NivelEstudios,string][]=[['sin_estudios','Sin estudios'],['primaria','Primaria'],['premedia','Premedia'],['secundaria','Secundaria'],['universitario','Universitario'],['maestria','Maestría'],['doctorado','Doctorado']]
 const qs:Record<string,string>={
  edad:'Edad (años)',anios_cultivando_robusta:'Años cultivando robusta',dependientes_economicos:'Personas que dependen del café',superficie_total_finca_ha:'Superficie total de la finca (ha)',superficie_total_cafe_ha:'Superficie total de café (ha)',distancia_hileras_m:'Distancia entre hileras (m)',distancia_plantas_m:'Distancia entre plantas (m)',
- mo_normal_familiar:'Normal · familiar',mo_normal_contratada:'Normal · contratada',mo_cosecha_familiar:'Cosecha · familiar',mo_cosecha_contratada:'Cosecha · contratada',jornales_familiares_sin_pago:'Jornales familiares sin pago',
+ mo_normal_familiar:'Personas de la familia en labores regulares',mo_normal_contratada:'Jornaleros contratados en labores regulares',mo_cosecha_familiar:'Personas de la familia en cosecha',mo_cosecha_contratada:'Jornaleros contratados en cosecha',jornales_familiares_sin_pago:'Jornales familiares sin pago',
  usa_epp:'¿Utiliza EPP?',capacitado_agroquimicos:'¿Capacitado para aplicar agroquímicos?',tiene_botiquin:'¿Tiene botiquín?',agua_potable_jornada:'¿Tiene agua potable durante la jornada?',accidentes_12m:'¿Hubo accidentes en los últimos 12 meses?',acceso_centro_salud:'¿Tiene acceso a centro de salud?',
 }
 export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,online=false,codeTaken,onSave,onClose}:{initial:Expediente;territorios:Territorio[];equivalencias:Equivalencia[];role?:Rol;initialIssue?:SurveyIssue|null;online?:boolean;catalogReady?:boolean;onRefreshTerritory?:()=>Promise<void>;onOpenCatalogs?:()=>void;codeTaken?:(scope:'productor'|'parcela',id:string,code:string)=>boolean;onSave:(x:Expediente,held?:SurveyIssue,health?:ReservedHealth)=>Promise<void>;onClose:()=>void}){
@@ -75,11 +77,13 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
  const farmInputs=Array.isArray(v.answers.otros_insumos_finca)?v.answers.otros_insumos_finca:[]
  const [photoMessage,setPhotoMessage]=useState('')
  const vPatch=(patch:Partial<SurveyV2>)=>{if(patch.lots){setPreserveLegacyProcessing(false);if(issue?.field==='lotes'||issue?.field==='destinos'||issue?.field?.startsWith('codigo_lote_'))setIssue(null)}setChanged(true);set(old=>({...old,evaluacion:{...old.evaluacion,encuesta_v2:{...(old.evaluacion.encuesta_v2??emptyV2()),...patch}}}))}
- const answer=(key:string,value:Answer)=>vPatch({answers:{...v.answers,[key]:value}})
+ const updateAnswers=(patch:Record<string,Answer>)=>{if(issue?.field&&issue.field in patch)setIssue(null);setChanged(true);set(old=>{const survey=old.evaluacion.encuesta_v2??emptyV2();return {...old,evaluacion:{...old.evaluacion,encuesta_v2:{...survey,answers:{...survey.answers,...patch}}}}})}
+ const answer=(key:string,value:Answer)=>updateAnswers({[key]:value})
  const extra=(key:string,label:string,kind?:Parameters<typeof Field>[0]['kind'],opts?:Option[],max?:number)=><Field key={key} {...checks(key)} label={label} kind={kind} opts={opts} max={max} val={v.answers[key]??null} onChange={q=>answer(key,q)}/>
  const tech=(key:keyof Technology, q:Answer)=>master('productor','tecnologia_v2',{...technology,[key]:q})
  const deviceList=Array.isArray(technology.dispositivos)?technology.dispositivos:[]
- const cost=(key:string,label:string)=><Field key={key} label={label} kind="number" val={e.costos_desglose?.[key]??null} onChange={n=>evalPatch({costos_desglose:{...e.costos_desglose,[key]:n as number|null}})}/>
+ const setCost=(key:string,n:number|null)=>evalPatch({costos_desglose:{...e.costos_desglose,[key]:n}})
+ const cost=(key:string,label:string)=><Field key={key} label={label} kind="number" val={e.costos_desglose?.[key]??null} onChange={n=>setCost(key,n as number|null)}/>
  const density=h.distancia_hileras_m&&h.distancia_plantas_m?10000/(h.distancia_hileras_m*h.distancia_plantas_m):null
  const plants=resumenSiembras(h)
  const wholeUnit=String(v.answers.cereza_unidad??e.unidad_original??'Quintal')
@@ -119,7 +123,9 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   })}
  </>
  function prepare(state:Estado){
-  const prepared=saveFactors(v,equivalencias)
+  const answers={...v.answers}
+  for(const key of ['reuso_aguas_mieles','credito_detalle'])if(typeof answers[key]==='string')answers[key]=answers[key].trim()||null
+  const prepared=saveFactors({...v,answers},equivalencias)
   const candidate:Expediente={...x,productor:{...p,codigo_productor:p.codigo_productor.trim().toUpperCase(),...(p.territorio_manual?resolverTerritorio(limpiarTerritorioManual(p.territorio_manual),territorios):{})},parcela:{...h,codigo_parcela:h.codigo_parcela.trim().toUpperCase()},evaluacion:{...summarize({...e,destino_procesamiento_qq:priorProcessing},prepared,equivalencias,initial.evaluacion),estado_validacion:state}}
   return {prepared,candidate}
  }
@@ -140,6 +146,8 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
    const codeIssue=firstDuplicateLotCode(prepared.lots)
    if(codeIssue)return {paso:4,...codeIssue}
   }
+  const fieldIssue=validateFieldCosts(prepared.answers,candidate.evaluacion,initial.evaluacion,state==='validado'||onlyStep===5||onlyStep===6,onlyStep)
+  if(fieldIssue&&(!main||fieldIssue.paso<main.paso))return fieldIssue
   if(main?.field==='territorio'&&!candidate.productor.territorio_id&&!candidate.productor.territorio_manual)return territoryIssue
   const lot=validateV2(prepared,state==='validado',candidate.evaluacion.destino_procesamiento_qq,candidate.evaluacion.destino_venta_cereza_qq,equivalencias)
   return lot&&(onlyStep===undefined||onlyStep===lot.step)&&(!main||lot.step<main.paso||(lot.step===4&&main.paso===4&&['destinos','destino_procesamiento_qq'].includes(main.field??'')))?{paso:lot.step,error:lot.error,field:{4:'lotes',5:'costos',6:'ventas'}[lot.step]}:main
@@ -261,14 +269,13 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   {v.lots.length>0&&<SalesEditor v={v} eq={equivalencias} patch={vPatch} processedOnly/>}
   <Section title="Mano de obra y transporte de cosecha">
    {(['mo_normal_familiar','mo_normal_contratada','mo_cosecha_familiar','mo_cosecha_contratada','jornales_familiares_sin_pago'] as const).map(k=><Field key={k} {...checks(k)} label={qs[k]??k} val={e[k]} kind="number" integer onChange={q=>evalPatch({[k]:q})}/>)}
-   {cost('mo_pagada','Mano de obra pagada (B/.)')}{cost('cosecha','Costo de cosecha (B/.)')}
-   {extra('qq_transporte','Quintales de cereza transportados','number')}{extra('tarifa_transporte','Transporte de cosecha por quintal (B/.)','number')}
-   <output className="sm:col-span-2">Transporte de cosecha: <strong>B/. {displayNumber(money(v.answers.qq_transporte as number??null,v.answers.tarifa_transporte as number??null))}</strong></output>
+   <FieldCostCapture evaluation={e} answers={v.answers} check={checks} setAnswers={updateAnswers} setCost={setCost}/>
   </Section></>,
   <><Section title="Infraestructura y secado">
    <Choices label="Infraestructura disponible" val={e.infraestructura_finca??[]} options={['Secador','Espacio de almacenaje','Planta de procesamiento']} onChange={q=>evalPatch({infraestructura_finca:q})}/>
    {ev('destino_pulpa','¿Qué hace con la pulpa?','select',['Compost','Aplicación en finca','Retiro','Otro','No aplica'])}
-   {ev('destino_aguas_mieles','¿Cómo maneja las aguas mieles?','select',['Tratamiento','Reutilización','Descarga sin tratamiento','Otro','No aplica'])}
+   <Field {...checks('destino_aguas_mieles')} label="¿Cómo maneja las aguas mieles?" kind="select" val={e.destino_aguas_mieles} opts={['Tratamiento','Reutilización','Tratamiento y reutilización','Descarga sin tratamiento','Otro','No aplica']} onChange={q=>{evalPatch({destino_aguas_mieles:q as string|null});if(!reusesHoneyWater(q as string|null))answer('reuso_aguas_mieles',null)}}/>
+   {reusesHoneyWater(e.destino_aguas_mieles)&&<Field {...checks('reuso_aguas_mieles')} label="¿Cómo reutiliza las aguas mieles?" val={v.answers.reuso_aguas_mieles??null} onChange={q=>answer('reuso_aguas_mieles',q)}/>}
    {extra('metodo_secado','Método de secado','select',['Cama africana','Secador solar','Piso de cemento','Lona en tierra','No aplica'])}
    {v.answers.metodo_secado&&v.answers.metodo_secado!=='No aplica'&&<>
     {hasNatural&&extra('dias_secado_natural','Días de secado de la ruta natural','number')}
@@ -291,8 +298,10 @@ export function SurveyForm({initial,territorios,equivalencias,role,initialIssue,
   <><Section title="Canal y mercado">
    <SalesChoices evaluation={e} onChange={evalPatch}/>
    {ev('cafe_comprado_terceros_qq','Café comprado a terceros (qq; no se suma a la cosecha propia)','number')}
-   {ev('valor_autoconsumo_calculado','Valor estimado del autoconsumo (B/.; separado de las ventas)','number')}
-   {ev('lleva_registros','¿Lleva registros de ingresos y gastos?','bool')}{ev('acceso_credito','¿Tiene acceso a crédito?','bool')}
+   <p className="sm:col-span-2 text-sm text-slate-700">El autoconsumo ya se anota como peso en Cosecha o en las salidas del lote. No se registra como ingreso.</p>
+   {ev('lleva_registros','¿Lleva registros de ingresos y gastos?','bool')}
+   <Field {...checks('acceso_credito')} label="¿Tiene acceso a crédito?" kind="bool" val={e.acceso_credito} onChange={q=>{evalPatch({acceso_credito:q as boolean|null});if(q!==true)answer('credito_detalle',null)}}/>
+   {e.acceso_credito===true&&<Field {...checks('credito_detalle')} label="¿A qué créditos tiene acceso?" val={v.answers.credito_detalle??null} hint="Indica el tipo o la entidad, sin número de cuenta." onChange={q=>answer('credito_detalle',q)}/>}
   </Section><div data-survey-field="ventas" tabIndex={-1}><SalesEditor v={v} eq={equivalencias} patch={vPatch}/></div>{(financial.items.ventas.prior!==null||financial.items.ventas.rows>0||v.answers.conciliacion_ventas!=null)&&<Section title="Conciliación de ventas">{reconciliation(['ventas'])}</Section>}<Section title="Marca y registros">
    {ev('nombre_marca','Nombre del café')}{ev('registro_mida','¿Está inscrito como productor en el SIGAP del MIDA?','select',registry.slice(0,3))}
    {extra('registro_agroindustrias','¿Cuenta con registro ante Agroindustrias del MIDA?','select',registry)}

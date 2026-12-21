@@ -1,4 +1,5 @@
 import type {Equivalencia,Evaluacion} from './types'
+import {harvestTransport} from './fieldCosts'
 
 export const routes=['natural','despulpado'] as const
 export type Route=typeof routes[number]
@@ -98,8 +99,11 @@ export function financialDetail(v:SurveyV2,e:Evaluacion,eq:Equivalencia[]):Recor
   const entries=v.costs.filter(c=>fieldCost(c)===field)
   const amounts=entries.map(operationTotal)
   const q=v.answers.qq_transporte,t=v.answers.tarifa_transporte
-  const harvest=field==='transporte'&&(q!=null||t!=null)
-  if(harvest)amounts.push(finiteAmount(q)&&finiteAmount(t)?money(q,t):null)
+  const transport=harvestTransport(v.answers)
+  if(field==='transporte'){
+   if(transport.active)amounts.push(transport.cost)
+   else if(q!=null||t!=null)amounts.push(finiteAmount(q)&&finiteAmount(t)?money(q,t):null)
+  }
   return {total:sumMoney(amounts),rows:amounts.length,complete:amounts.length>0&&amounts.every(finiteAmount)&&entries.every(c=>finiteAmount(c.qq)&&!!lookupLot(v,c.lotId))}
  }
  const sales=v.movements.filter(x=>x.outlet==='Venta')
@@ -162,7 +166,6 @@ export function validateV2(v:SurveyV2,final:boolean,processQQ:number|null,saleCh
  const tQ=v.answers.qq_transporte,tR=v.answers.tarifa_transporte
  if([tQ,tR].some(k=>typeof k==='number'&&!validNumber(k)))return err(4,'Revisa los datos de transporte de cosecha.')
  if(!final)return null
- if((tQ!=null)!==(tR!=null))return err(4,'Completa cantidad y costo por quintal del transporte de cosecha, o deja los dos vacíos.')
  const names=v.lots.map(l=>l.code.trim().toLowerCase())
  if(names.some(n=>!n)||new Set(names).size!==names.length)return err(4,'Identifica cada lote con un código distinto.')
  if(v.lots.some(l=>l.weights.entrada?.status==='no_aplica'))return err(4,'En un lote, la entrada en cereza no puede marcarse “No aplica”.')
