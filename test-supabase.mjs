@@ -480,5 +480,36 @@ try {
   await assume('anon');
   await fail(()=>put(id(935),5,{encuesta_v2:enc(projectCosts,[],[])}),'42501');
   assert.doesNotMatch(JSON.stringify((await one('select public.resumen_publico() p')).p),/transporte_cosecha|Crédito de prueba|aguas_mieles|jornales_cosecha/);
-  console.log('SQL ejecutado: RLS, conversión, validación, edición con revisiones, auditoría, bitácora, costos de campo y supresión pública.');
+  // La pausa de captura deja las respuestas previas y el retiro autorizado intactos.
+  await assume('authenticated',id(1));
+  const seededHealth=(await saveReserved(4,['Hipertensión'])).e;
+  assert.equal(seededHealth.revision,5);
+  await pg.exec('reset role');
+  const previousHealth=await one('select to_jsonb(s) as data from biorural_privado.salud_v2 s where evaluacion_id=$1',[id(933)]);
+  const cfgBefore=await one("select to_jsonb(c)-'habilitada' as data from biorural_privado.config_salud_v2 c where id");
+  const pauseHealth=await fs.readFile(new URL('./salud-pausar-captura.sql',import.meta.url),'utf8');
+  await pg.exec(pauseHealth);
+  await pg.exec(pauseHealth);
+  assert.equal((await one('select habilitada from biorural_privado.config_salud_v2 where id')).habilitada,false);
+  assert.deepEqual(await one("select to_jsonb(c)-'habilitada' as data from biorural_privado.config_salud_v2 c where id"),cfgBefore);
+  assert.deepEqual(await one('select to_jsonb(s) as data from biorural_privado.salud_v2 s where evaluacion_id=$1',[id(933)]),previousHealth);
+  await pg.query('update public.proyecto_usuarios set activo=true where user_id=$1',[id(2)]);
+  await assume('authenticated',id(2));
+  assert.equal((await one('select public.aviso_salud_registro() as aviso')).aviso,null);
+  await fail(()=>saveReserved(5,['Diabetes']),'42501');
+  await fail(()=>one('select public.retirar_salud_registro($1)',[id(933)]),'42501');
+  await fail(()=>one("select public.guardar_salud_encuesta($1,'si_12m',ARRAY['Diabetes'],true)",[id(933)]),'42501');
+  assert.equal((await one('select revision from public.evaluaciones_parcela where id=$1',[id(933)])).revision,5);
+  const regularAfterPause=await put(id(933),5,{nota_auditoria:'Guardado ordinario durante la pausa de salud'});
+  assert.equal(regularAfterPause.revision,6);
+  assert.doesNotMatch(JSON.stringify(regularAfterPause),/Hipertensión|diagnosticos|ultima_atencion/);
+  await assume('authenticated',id(1));
+  assert.equal((await one('select public.aviso_salud_registro() as aviso')).aviso,null);
+  await fail(()=>saveReserved(6,['Diabetes']),'42501');
+  await fail(()=>one('select * from biorural_privado.salud_v2'),'42501');
+  await one('select public.retirar_salud_registro($1)',[id(933)]);
+  assert.equal((await one('select revision from public.evaluaciones_parcela where id=$1',[id(933)])).revision,6);
+  await pg.exec('reset role');
+  assert.equal(await one('select evaluacion_id from biorural_privado.salud_v2 where evaluacion_id=$1',[id(933)]),undefined);
+  console.log('SQL ejecutado: RLS, conversión, revisiones, auditoría, costos de campo, supresión pública y pausa de captura reservada.');
 } finally {await pg.close()}
